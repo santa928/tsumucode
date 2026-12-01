@@ -402,11 +402,13 @@ export function analyzeComponentDesign(sourceText: string): {
             scope.values.set(names[1]!, { kind: 'setter', state });
           } else if (
             ts.isIdentifier(declaration.name) &&
-            !declaration.type &&
+            (!declaration.type || declaration.type.kind === ts.SyntaxKind.NumberKeyword) &&
             !scope.values.has(declaration.name.text) &&
             declaration.name.text !== hook
           ) {
-            scope.values.set(declaration.name.text, expression(initial, scope));
+            const value = expression(initial, scope);
+            if (declaration.type && !value.numeric) reject(declaration);
+            scope.values.set(declaration.name.text, value);
           } else reject(declaration);
         }
       } else if (!component && events && ts.isExpressionStatement(statement))

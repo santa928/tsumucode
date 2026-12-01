@@ -19,6 +19,14 @@ describe('Component境界とState所有者を固定しない温度課題', () =>
       expect(result.facts).toEqual({ rendersAuthoredDisplay: true, usesInteractiveState: true });
     },
   );
+  it('同じ数値式のnumber注釈を受理し、他の型注釈は拒否する', () => {
+    const annotate = (type: string) =>
+      appOwnsTemperature.replace('const converted =', `const converted: ${type} =`);
+    expect(analyzeComponentDesign(annotate('number'))).toEqual(
+      analyzeComponentDesign(appOwnsTemperature),
+    );
+    expect(analyzeComponentDesign(annotate('string')).diagnostics.length).toBeGreaterThan(0);
+  });
   it('使われない表示部品はDOMで両値が動いても自作部品使用としない', () => {
     const result = analyzeComponentDesign(unusedDisplay);
     expect(result.diagnostics).toEqual([]);

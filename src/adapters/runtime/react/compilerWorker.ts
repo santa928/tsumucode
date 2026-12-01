@@ -131,7 +131,7 @@ self.onmessage = async (event: MessageEvent<unknown>): Promise<void> => {
       : [{ code: 0, message: '読み取り専用の起動処理と型定義を元に戻してください。' }]
     : checkPropsSource(input.files);
   const compiled = diagnostics.length
-    ? { status: 'type-error', diagnostics }
+    ? { status: 'type-error', origin: 'lesson', diagnostics }
     : (await compiler)(input.files);
   self.postMessage({
     kind: 'compile',

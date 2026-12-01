@@ -118,7 +118,8 @@ export class ReactRunnerAdapter implements RunnerAdapter {
           snapshot,
           compiled.diagnostics.map((item) => ({
             ...item,
-            code: `react-${compiled.status}-${String(item.code)}`,
+            code: `react-${compiled.status}-${compiled.origin === 'lesson' ? '0' : String(item.code)}`,
+            ...(compiled.origin === 'lesson' ? { lessonGuardCode: item.code } : {}),
             kind:
               compiled.status === 'type-error'
                 ? 'reference'

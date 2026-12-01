@@ -1,4 +1,5 @@
 import ts from 'typescript';
+import { reactLessonCode } from '../../../core/runtime/reactLessonDiagnostics';
 import type { TypeScriptDiagnostic } from '../typescript/compileTypeScript';
 
 export interface ControlledFormFacts {
@@ -131,6 +132,7 @@ export function analyzeControlledForm(sourceText: string): {
   const reject = (
     node: ts.Node,
     message = 'この課題は1つの親Stateと同期入力・送信、純粋な子Componentだけを扱います。',
+    code = 0,
   ): void => {
     if (diagnostics.length >= 50) return;
     const position = source.getLineAndCharacterOfPosition(node.getStart(source));
@@ -144,7 +146,7 @@ export function analyzeControlledForm(sourceText: string): {
     )
       return;
     diagnostics.push({
-      code: 0,
+      code,
       file: 'components.tsx',
       line: position.line + 1,
       column: position.character + 1,
@@ -251,7 +253,11 @@ export function analyzeControlledForm(sourceText: string): {
         element.dotDotDotToken,
     )
   ) {
-    reject(first ?? source, 'App先頭でuseStateの値とsetterを受け取ります。');
+    reject(
+      first ?? source,
+      'App先頭でuseStateの値とsetterを受け取ります。',
+      reactLessonCode.missingState,
+    );
     return { diagnostics, facts };
   }
   const stateName = (pattern.elements[0] as ts.BindingElement).name.getText(source);

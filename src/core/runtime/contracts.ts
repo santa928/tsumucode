@@ -15,6 +15,8 @@ export interface RunnerDiagnostic {
   readonly severity: RunnerDiagnosticSeverity;
   readonly message: string;
   readonly learnerMessage: string;
+  /** 教材ガードが返した理由。採点に使う既存の診断codeとは独立。 */
+  readonly lessonGuardCode?: number;
   readonly file?: string;
   readonly line?: number;
   readonly column?: number;

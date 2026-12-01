@@ -52,13 +52,21 @@ for (const suffix of ['06', '11']) {
       name: 'components.tsx のコードエディター',
       exact: true,
     });
+    const starterStatus = page.getByRole('status').filter({ hasText: '手順1から始めましょう' });
+    await expect(starterStatus).toBeVisible();
+    await expect(typeError).toHaveCount(0);
+    const diagnostics = page.getByRole('list', { name: 'コード診断' });
+    await expect(diagnostics.getByRole('listitem')).toHaveCount(0);
     if (suffix === '11') {
-      await expect(
-        page.getByRole('status').filter({ hasText: '手順1から始めましょう' }),
-      ).toBeVisible();
-      await expect(typeError).toHaveCount(0);
-      const diagnostics = page.getByRole('list', { name: 'コード診断' });
-      await expect(diagnostics.getByRole('listitem')).toHaveCount(0);
+      await page.getByRole('button', { name: 'プレビューを広く表示', exact: true }).click();
+      await page.getByRole('button', { name: 'プレビューを更新', exact: true }).click();
+      await expect(starterStatus).toContainText('編集画面に戻す');
+      await page.getByRole('button', { name: '編集画面に戻す', exact: true }).click();
+      await expect(starterStatus).toHaveCount(1);
+      await editor.fill((await readFile(`${root}/starter/components.tsx`, 'utf8')) + '\n// メモ');
+      await page.getByRole('button', { name: 'プレビューを更新', exact: true }).click();
+      await expect(page.getByRole('status').filter({ hasText: '課題の手順' })).toBeVisible();
+      await expect(diagnostics).toContainText('State');
       await editor.fill(source.replace('return stop;', 'stop();'));
       await page.getByRole('button', { name: 'プレビューを更新', exact: true }).click();
       await expect(diagnostics).toContainText('その場で呼んでいます');
@@ -69,8 +77,8 @@ for (const suffix of ['06', '11']) {
       await editor.fill(source.replace('<section>', '<section aria-live="loud">'));
       await page.getByRole('button', { name: 'プレビューを更新', exact: true }).click();
       await expect(diagnostics).toContainText('loud');
+      await expect(typeError).toBeVisible();
     }
-    await expect(typeError).toBeVisible();
     await page.getByRole('tab', { name: 'components.tsx', exact: true }).click();
     await editor.focus();
     await editor.press(process.platform === 'darwin' ? 'Meta+A' : 'Control+A');

@@ -35,3 +35,17 @@ it('温度の専用profileを既存の厳密なWorker境界で受理する', () 
   expect(isReactCompileResult(result, { ...input, profile: 'interactive-state-v1' })).toBe(false);
   expect(isReactCompileResult(result, { ...input, profile: 'static-components-v1' })).toBe(false);
 });
+
+it('教材診断の発生元は失敗結果だけに許し、診断と余分な出力を検証する', () => {
+  const input = { sessionId: 'lesson-origin', revision: 1, files: { 'components.tsx': '' } };
+  const result = { status: 'type-error', diagnostics: [{ code: 0, message: '確認' }] };
+  expect(isReactCompileResult(result, input)).toBe(true);
+  expect(isReactCompileResult({ ...result, origin: 'lesson' }, input)).toBe(true);
+  for (const fields of [
+    { origin: 'other' },
+    { origin: 'lesson', status: 'syntax-error' },
+    { origin: 'lesson', diagnostics: [] },
+    { origin: 'lesson', files: {} },
+  ])
+    expect(isReactCompileResult({ ...result, ...fields }, input)).toBe(false);
+});

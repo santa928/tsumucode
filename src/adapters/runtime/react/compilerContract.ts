@@ -35,7 +35,7 @@ export interface ReactCompileInput extends TypeScriptCompileInput {
   readonly profile?: ReactProfile;
 }
 export type ReactCompileResult =
-  | Exclude<TypeScriptCompileResult, { status: 'ready' }>
+  | (Exclude<TypeScriptCompileResult, { status: 'ready' }> & { readonly origin?: 'lesson' })
   | (Extract<TypeScriptCompileResult, { status: 'ready' }> & {
       readonly facts?:
         | ReadingListFacts
@@ -98,6 +98,11 @@ export function isReactCompileResult(
   input: ReactCompileInput,
 ): value is ReactCompileResult {
   let compiled = value;
+  if (value && typeof value === 'object' && 'origin' in value) {
+    const { origin, ...rest } = value;
+    if (origin !== 'lesson' || !('status' in rest) || rest.status !== 'type-error') return false;
+    compiled = rest;
+  }
   const expectedFacts: Partial<Record<ReactProfile, string>> = {
     'reading-card-v1': 'definesBookComponent,ownsReadingState,usesStableBookKeys',
     'reading-state-v1': 'definesBookComponent,ownsReadingState,usesStableBookKeys',
