@@ -15,6 +15,17 @@ for (const suffix of ['06', '11']) {
     const slide = `${lesson}-s01`;
     await page.goto(`${testServerUrl()}#/courses/react/lessons/${lesson}/slides/${slide}`);
     await expectStoredViewedSlide(page, lesson, slide);
+    if (suffix === '11') {
+      await expect(page.getByText(/書き方を見直すには/u)).toContainText(
+        '外部入力をEffectで同期しcleanupする',
+      );
+      await page.getByRole('link', { name: 'コースマップへ戻る' }).click();
+      await page.getByRole('link', { name: /外部入力をEffectで同期しcleanupする/u }).click();
+      await expect(page.locator('pre')).toContainText('useEffect(() => {');
+      await expect(page.locator('pre')).toContainText('}, [target]);');
+      await page.getByRole('link', { name: /次のスライドへ/u }).click();
+      await expect(page.locator('pre')).toContainText('return stop;');
+    }
     const route = `${testServerUrl()}#/courses/react/lessons/${lesson}/exercises/${exercise}`;
     await page.goto(route);
     await expect(page.getByText(/処理は未実装/u).first()).toBeVisible();
@@ -27,6 +38,7 @@ for (const suffix of ['06', '11']) {
       await expect(instructions).toContainText('空文字列で始まるState');
       await expect(instructions).toContainText('対象を切り替えたとき');
       await expect(instructions).toContainText('cleanup');
+      await expect(instructions).toContainText('1枚目と2枚目');
     }
     await instructions.getByRole('button', { name: /^手順 2：/u }).click();
     await expect(instructions).toContainText(suffix === '06' ? 'currentTarget.value' : '購読中0');
@@ -47,6 +59,13 @@ for (const suffix of ['06', '11']) {
       await expect(typeError).toHaveCount(0);
       const diagnostics = page.getByRole('list', { name: 'コード診断' });
       await expect(diagnostics.getByRole('listitem')).toHaveCount(0);
+      await editor.fill(source.replace('return stop;', 'stop();'));
+      await page.getByRole('button', { name: 'プレビューを更新', exact: true }).click();
+      await expect(diagnostics).toContainText('その場で呼んでいます');
+      await expect(
+        page.getByRole('status').filter({ hasText: '購読を解除する手順を確認' }),
+      ).toBeVisible();
+      await expect(typeError).toHaveCount(0);
       await editor.fill(source.replace('<section>', '<section aria-live="loud">'));
       await page.getByRole('button', { name: 'プレビューを更新', exact: true }).click();
       await expect(diagnostics).toContainText('loud');

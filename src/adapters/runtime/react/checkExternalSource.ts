@@ -1,4 +1,5 @@
 import ts from 'typescript';
+import { immediateCleanupMessage } from '../../../core/content/reactHookInteractions';
 import type { TypeScriptDiagnostic } from '../typescript/compileTypeScript';
 
 export interface ExternalSourceFacts {
@@ -332,9 +333,7 @@ export function analyzeExternalSource(
     )
       subscription(item.expression);
     else if (ts.isExpressionStatement(item) && invokesCleanup(item.expression))
-      reject(
-        '解除関数をsetupのその場で呼んでいます。関数をsetupから返すと、対象の切替時や非表示時にReactが呼びます。',
-      );
+      reject(immediateCleanupMessage);
     else reject();
   }
   if (!observed.subscribed) reject();

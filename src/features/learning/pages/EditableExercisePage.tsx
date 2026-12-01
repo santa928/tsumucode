@@ -13,6 +13,7 @@ import {
 import { useNavigate } from 'react-router';
 import type * as BrowserConsoleRuntimeModule from '../browserConsoleRuntime';
 import type { exerciseLoader } from '../../../app/contentLoaders';
+import { immediateCleanupMessage } from '../../../core/content/reactHookInteractions';
 import type { Exercise } from '../../../core/content/types';
 import { resolveAllWorkspaceExerciseLocations } from '../../../core/content/selectors';
 import {
@@ -473,17 +474,18 @@ function EditableSession({
       starterPaths.some((path) => state.files[path] !== starterFiles[path])
     );
   }, [starterFiles, state.files]);
-  // 配布時のEffect課題に限り、既知の未実装診断を開始案内として表示する。
   const diagnostic = state.executionResult?.diagnostics[0];
-  const showEffectStarterGuidance =
+  const effectGuardMessage =
     exercise.id === 'react-ch01-l11-compose-e01' &&
-    !canReset &&
     state.executionResult?.status === 'type-error' &&
     state.executionResult.executionRevision === state.executionRevision &&
     state.executionResult.diagnostics.length === 1 &&
     diagnostic?.code === 'react-type-error-0' &&
-    diagnostic.file === 'components.tsx' &&
-    diagnostic.learnerMessage === '最上位で空文字列のStateを1つ作ります。';
+    diagnostic.file === 'components.tsx'
+      ? diagnostic.learnerMessage
+      : undefined;
+  const showEffectStarterGuidance =
+    !canReset && effectGuardMessage === '最上位で空文字列のStateを1つ作ります。';
   // 実行失敗の案内はその実行結果だけに結び付け、自動再描画での復帰後に残さない。
   // 保存・Resetなど別操作の失敗は従来のoperationErrorとして保持する。
   const displayedOperationError =
@@ -493,7 +495,9 @@ function EditableSession({
       : undefined);
   const typeErrorStatus = showEffectStarterGuidance
     ? '処理は未実装です。手順1から始めましょう。まだ実行・採点していません。'
-    : '型を確認してください。まだ実行・採点していません。';
+    : effectGuardMessage === immediateCleanupMessage
+      ? '購読を解除する手順を確認してください。まだ実行・採点していません。'
+      : '型を確認してください。まだ実行・採点していません。';
   const workspaceFiles = useMemo(
     () => (operation === 'reset' ? { ...state.files } : state.files),
     [operation, state.files],

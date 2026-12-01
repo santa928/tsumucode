@@ -22,7 +22,7 @@ steps:
   - id: compose-effect-lifecycle
     file: components.tsx
     target: 'components.tsxのSourcePanel。処理は未実装です。型・起動・切替ボタン・外部入力・subscribeは配布済みで、編集はcomponents.tsxだけです。'
-    change: 'components.tsxのSourcePanelに、空文字列で始まるStateを1つ作ります。次に、選んだ外部入力の現在値とその後の入力を受け取るEffectを書きます。対象を切り替えたときと非表示にしたとき、前の購読はどうしますか。'
+    change: 'components.tsxのSourcePanelに、空文字列で始まるStateを1つ作ります。useEffectの形に迷ったら、直前の「外部入力をEffectで同期しcleanupする」の1枚目と2枚目を見直します。次に、選んだ外部入力の現在値とその後の入力を受け取るEffectを書きます。対象を切り替えたときと非表示にしたとき、前の購読はどうしますか。'
     observe: '対象変更では前のcleanupから次のsetupへ進み、表示終了でもcleanupします。Stateと解除関数の変数名は別名でも構いません。値はid="observed"へ、文字数はid="length"へStateから直接表示します。文字数を別StateやEffectで保存しません。'
     starterAnchor: 'export function SourcePanel'
     requiresConceptIds:

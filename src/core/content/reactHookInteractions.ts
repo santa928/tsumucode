@@ -4,6 +4,9 @@ import type {
   JavaScriptInteractionScenario,
 } from './types';
 
+export const immediateCleanupMessage =
+  '解除関数をsetupのその場で呼んでいます。関数をsetupから返すと、対象の切替時や非表示時にReactが呼びます。';
+
 const text = (id: string, selector: string, equals: string): JavaScriptCheckpointExpectation => ({
   id,
   kind: 'selector-text',
