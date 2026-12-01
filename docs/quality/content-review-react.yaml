@@ -203,27 +203,27 @@ lessons:
       後着通知は解除後の旧DOM入力Eventであり、通信やキュー済callbackの検証ではない。Reviewer独自実行/hash再計算、Slide抜粋の単独全実行、説明能力の実測、人間受入・物理実機・全React完成・正式公開の承認へ読み替えない。最終関連Gateは別途確認する。Course/台帳の公開状態と公開SHA/hashはdraftを維持する。
       2026-10-07.7: Reviewer review_issue109が追加25コード・概念図と説明を独立読解し、390px全25画像とPC代表5画像の計30画像を実見して変更15Lessonを再承認。accuracy/goalExerciseAlignmentはapproved、新たな未説明語・解答漏洩・追加必須指摘は各0。作者の追加4掲載例strictTS/実React・JSDOM成功と既存の有効な演習実行をexamplesExecutedの根拠とし、独自実行・hash再計算はしていない。25SlideのPC/390px表示・画像読込・axe・横overflow・末尾Scroll/Pagerの2テストretry0成功を原JSON確認。WebKit Refの未解決フォーカス判定、Course全体の受入、人の初心者理解、物理実機、正式公開は承認に含まない。Course/台帳はdraftを維持する。
   - lessonId: 'react-ch02-l01'
-    authorId: 'root-representative-editor'
-    reviewerId: 'react-content-c91d-20261125'
-    sourceHash: '3daf3300cbee9335ad70be022b14d69caa85cd936ed145e2e8a962cbbcab3c3d'
+    authorId: 'Codex <codex@localhost>'
+    reviewerId: 'Codex-校正-fbabc-20261201'
+    sourceHash: 'ce995096916fdc630b69bfb10c76b395c779e0354e95b369368e55fe8b4a3921'
     accuracy: 'approved'
     goalExerciseAlignment: 'approved'
     unexplainedTerms: 0
     hintLeakage: 0
     examplesExecuted: true
     decision: 'approved'
-    notes: '掲載例と2問の予測を確認した。カード表示の要素間空白を許容し、操作名内部の変更を拒否する採点を確認した。'
+    notes: 'BookCard の用語欄で book と onToggle を照合した。誤答では本の ID を渡す箇所の修正案内を確認し、正答は校正時の初回で判定が完了した。別の recovery 観察では初回の解析が完了せず、保存内容の復元後、再試行で診断を確認して修正に成功した。初回解析の安定性は未確定。'
   - lessonId: 'react-ch02-l02'
-    authorId: 'root-representative-editor'
-    reviewerId: 'react-content-c91d-20261125'
-    sourceHash: '38028171fa6cb3f2e70208753c9aa87f043e182b73141a44136bab67f82f5784'
+    authorId: 'Codex <codex@localhost>'
+    reviewerId: 'Codex-校正-fbabc-20261201'
+    sourceHash: '7f9c8402267e24593495284e64dada73445b4788dc58c1160235c12a213b55ca'
     accuracy: 'approved'
     goalExerciseAlignment: 'approved'
     unexplainedTerms: 0
     hintLeakage: 0
     examplesExecuted: true
     decision: 'approved'
-    notes: '掲載例と2問の予測、個別の本の連続切替と初期化を確認した。'
+    notes: 'map の掲載例を実行し、BookCard が受け取る book と onToggle の説明を確認した。誤答時の案内、リセット、正答の判定を確認した。'
   - lessonId: 'react-ch02-l03'
     authorId: 'TsumuCode project'
     reviewerId: 'Codex-content-review-cbac-20261201'
