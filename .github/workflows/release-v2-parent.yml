@@ -1,0 +1,138 @@
+name: Capture release parent and recorded history
+on:
+  workflow_call:
+    outputs:
+      inputs_id:
+        value: ${{ jobs.ready.outputs.inputs_id }}
+      needed:
+        value: ${{ jobs.ready.outputs.needed }}
+      history_id:
+        value: ${{ jobs.ready.outputs.history_id }}
+
+jobs:
+  capture:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      BASE_PATH: /${{ github.event.repository.name }}/
+    outputs:
+      needed: ${{ steps.history.outputs.needed }}
+      inputs_id: ${{ steps.parent_inputs.outputs['artifact-id'] }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build fixed verification image
+        run: ./scripts/docker-compose.sh build app
+      - name: Capture actual deployed parent
+        run: ./scripts/docker-compose.sh run --rm app npm run release:flow -- baseline --repository "$GITHUB_REPOSITORY" --site-url https://santa928.github.io/tsumucode/ --output .release-v2/baseline.json
+      - name: Select history required by this parent and stage
+        id: history
+        run: |
+          needed=$(./scripts/docker-compose.sh run --rm -T app node --import tsx scripts/release/v2/recordedHistoryAcquisition.ts needed)
+          case "$needed" in true|false) ;; *) exit 1 ;; esac
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+      - name: Forward this run's captured inputs
+        id: parent_inputs
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: candidate-parent-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .release-v2/baseline.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  history:
+    needs: capture
+    if: needs.capture.outputs.needed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      history_id: ${{ steps.history_inputs.outputs['artifact-id'] }}
+    steps:
+      - id: checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Export the downloader blob from the event commit
+        id: downloader
+        env:
+          GIT_NO_REPLACE_OBJECTS: '1'
+        run: |
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          blob=$(git rev-parse --verify "$GITHUB_SHA:scripts/release/v2/recordedArchiveTransport.ts")
+          git cat-file blob "$blob" > "$RUNNER_TEMP/download.mts"
+          [[ "$(git hash-object --no-filters "$RUNNER_TEMP/download.mts")" == "$blob" ]]
+          chmod 444 "$RUNNER_TEMP/download.mts"
+      - name: Read pinned GitHub archives
+        id: archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -m 700 "$RUNNER_TEMP/python-history"
+          docker run --rm --user "$(id -u):$(id -g)" --read-only --security-opt no-new-privileges --cap-drop ALL -e GH_TOKEN \
+            -v "$RUNNER_TEMP/download.mts:/download.mts:ro" \
+            -v "$RUNNER_TEMP/python-history:/archives" \
+            node:24.18.0-bookworm-slim@sha256:cb4e8f7c443347358b7875e717c29e27bf9befc8f5a26cf18af3c3dec80e58c5 node /download.mts
+      - name: Build fixed verification image
+        run: docker build --target development --tag recorded-history-reader .
+      - name: Require the captured parent artifact ID
+        env:
+          BASELINE_ID: ${{ needs.capture.outputs.inputs_id }}
+        run: '[[ "$BASELINE_ID" =~ ^[1-9][0-9]*$ ]]'
+      - name: Read the capture from this run
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          artifact-ids: ${{ needs.capture.outputs.inputs_id }}
+          merge-multiple: true
+          path: .release-v2
+      - name: Select immutable historical protocol members
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" --network none --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/workspace \
+            -v "$PWD/.git:/workspace/.git:ro" -v "$PWD/.release-v2:/workspace/.release-v2" \
+            -v "$RUNNER_TEMP/python-history:/archives:ro" \
+            recorded-history-reader node --import tsx scripts/release/v2/recordedHistoryAcquisition.ts collect
+      - name: Forward only verified historical members
+        id: history_inputs
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: candidate-history-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .release-v2/python-successor-history.json.gz
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  ready:
+    needs: [capture, history]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    permissions: {}
+    outputs:
+      inputs_id: ${{ needs.capture.outputs.inputs_id }}
+      needed: ${{ needs.capture.outputs.needed }}
+      history_id: ${{ needs.history.outputs.history_id }}
+    steps:
+      - name: Require the completed capture and its selected acquisition
+        env:
+          CAPTURE: ${{ needs.capture.result }}
+          NEEDED: ${{ needs.capture.outputs.needed }}
+          BASELINE_ID: ${{ needs.capture.outputs.inputs_id }}
+          HISTORY: ${{ needs.history.result }}
+          HISTORY_ID: ${{ needs.history.outputs.history_id }}
+        run: |
+          [[ "$CAPTURE" == success && "$BASELINE_ID" =~ ^[1-9][0-9]*$ ]]
+          case "$NEEDED" in
+            true) [[ "$HISTORY" == success && "$HISTORY_ID" =~ ^[1-9][0-9]*$ && "$HISTORY_ID" != "$BASELINE_ID" ]] ;;
+            false) [[ "$HISTORY" == skipped && -z "$HISTORY_ID" ]] ;;
+            *) exit 1 ;;
+          esac

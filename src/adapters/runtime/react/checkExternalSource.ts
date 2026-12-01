@@ -1,4 +1,6 @@
 import ts from 'typescript';
+import { immediateCleanupMessage } from '../../../core/content/reactHookInteractions';
+import { reactLessonCode } from '../../../core/runtime/reactLessonDiagnostics';
 import type { TypeScriptDiagnostic } from '../typescript/compileTypeScript';
 
 export interface ExternalSourceFacts {
@@ -35,9 +37,10 @@ export function analyzeExternalSource(
   };
   const reject = (
     message = 'この課題は固定の外部入力への購読・cleanupと純粋な表示だけを扱います。',
+    code = 0,
   ): void => {
     if (diagnostics.length < 50 && !diagnostics.some((item) => item.message === message))
-      diagnostics.push({ code: 0, file, message });
+      diagnostics.push({ code, file, message });
   };
   const stack: ts.Node[] = [source];
   let count = 0;
@@ -199,7 +202,7 @@ export function analyzeExternalSource(
         item.propertyName,
     )
   ) {
-    reject('最上位で空文字列のStateを1つ作ります。');
+    reject('最上位で空文字列のStateを1つ作ります。', reactLessonCode.missingState);
     return { diagnostics, facts: empty };
   }
   const valueName = declaration.name.elements[0]!.getText(source);
@@ -331,6 +334,8 @@ export function analyzeExternalSource(
       imported(item.expression.expression, 'subscribe')
     )
       subscription(item.expression);
+    else if (ts.isExpressionStatement(item) && invokesCleanup(item.expression))
+      reject(immediateCleanupMessage, reactLessonCode.immediateCleanup);
     else reject();
   }
   if (!observed.subscribed) reject();
