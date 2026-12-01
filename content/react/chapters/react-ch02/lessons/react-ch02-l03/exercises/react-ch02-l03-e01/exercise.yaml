@@ -147,9 +147,9 @@ validationRules:
       operator: equals
       expected: 3件
     feedback:
-      target: components.tsxとプレビュー
+      target: 表示件数の欄（id="count"）
       expected: 最初は3件を表示する
-      nextAction: 本の配列は全3冊のまま持ち、画面に出す配列をそこから選びます。
+      nextAction: 一覧に表示している本の数を「3件」の形で表示しましょう。「未読」を押した直後は2件です。
   - id: react-ch02-l03-e01-r04
     label: 全体の既読は1件である
     required: true
@@ -167,9 +167,9 @@ validationRules:
       operator: equals
       expected: 既読1件 / 全3件
     feedback:
-      target: components.tsxとプレビュー
+      target: 全体の既読件数の欄（id="summary"）
       expected: 全体の既読は1件である
-      nextAction: 本の配列は全3冊のまま持ち、画面に出す配列をそこから選びます。
+      nextAction: 全冊を対象に既読の本を数え、「既読1件 / 全3件」の形で表示しましょう。絞り込みだけではこの数は変わりません。
 interactionScenarios:
   - id: reading-filtering
     label: 表示条件と読書状態から件数を導く

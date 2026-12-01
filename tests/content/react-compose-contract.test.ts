@@ -146,3 +146,15 @@ it.each(['06', '11'])(
     }
   },
 );
+
+it('setup直下で購読の解除関数を呼んだときに、解除のタイミングを案内する', async () => {
+  const source = await readFile(
+    'content/react/chapters/react-ch01/lessons/react-ch01-l11-compose/exercises/react-ch01-l11-compose-e01/solution/components.tsx',
+    'utf8',
+  );
+  const immediate = source.replace('return stop;', 'stop();');
+  const { diagnostics } = analyzeExternalSource(immediate, false);
+  expect(diagnostics).toHaveLength(1);
+  expect(diagnostics[0]?.message).toContain('その場で');
+  expect(analyzeExternalSource(source, false).diagnostics).toEqual([]);
+});

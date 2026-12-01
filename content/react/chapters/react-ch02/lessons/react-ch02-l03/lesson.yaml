@@ -12,7 +12,8 @@ exerciseSources:
   - 'exercises/react-ch02-l03-e01/exercise.yaml'
 reflection: '予想と違った点、開いたヒント、自分で決めた部分を振り返りましょう。'
 glossaryRefs:
-  - 'props'
+  - 'book-card-props'
+  - 'filter-pressed'
   - 'state'
   - 'key'
 completion:
