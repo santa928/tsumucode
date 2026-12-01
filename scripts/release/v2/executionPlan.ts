@@ -84,6 +84,16 @@ export const ExecutionPlanSchema = z
   })
   .strict();
 export type ExecutionPlan = z.infer<typeof ExecutionPlanSchema>;
+// The published b930 artifact predates native-python-fixtures. Only its exact plan can replay here.
+export const PythonFirstExecutionPlanSchema = ExecutionPlanSchema.extend({
+  testManifests: z.array(TestSuiteManifestSchema).length(10),
+}).refine(
+  (plan) => hashValue(plan) === '1ea8873598c8f3ff67357aad6f8dfa677777445f4202d32fd149cf34e8902c55',
+  {
+    message: 'Different fixed Python-first execution plan',
+  },
+);
+
 function fixtureOwner(
   plan: ReleasePlan,
   manifests: readonly TestSuiteManifest[],
@@ -114,11 +124,43 @@ export function createExecutionPlan(
   manifestsInput: unknown,
   publicContentDigest?: string,
 ): ExecutionPlan {
+  return assignExecutionPlan(
+    planInput,
+    manifestsInput,
+    publicContentDigest,
+    TEST_SUITES,
+    ExecutionPlanSchema,
+  );
+}
+
+export function replayPythonFirstExecutionPlan(
+  plan: unknown,
+  manifests: unknown,
+  publicContentDigest: string,
+) {
+  if (hashValue(plan) !== '75889dd69ccca922c7c1a619da9039a056fbc6eddc3a4a3373df51c4adcfccfb')
+    throw Error('Different fixed Python-first release plan');
+  return assignExecutionPlan(
+    plan,
+    manifests,
+    publicContentDigest,
+    TEST_SUITES.filter((row) => row.suite !== 'native-python-fixtures'),
+    PythonFirstExecutionPlanSchema,
+  );
+}
+
+function assignExecutionPlan(
+  planInput: unknown,
+  manifestsInput: unknown,
+  publicContentDigest: string | undefined,
+  suites: readonly (typeof TEST_SUITES)[number][],
+  schema: z.ZodType<ExecutionPlan>,
+): ExecutionPlan {
   const plan = PlanSchema.parse(planInput),
-    manifests = z.array(TestSuiteManifestSchema).length(TEST_SUITES.length).parse(manifestsInput);
+    manifests = z.array(TestSuiteManifestSchema).length(suites.length).parse(manifestsInput);
   if (
     new Set(manifests.map(({ suite }) => suite)).size !== manifests.length ||
-    TEST_SUITES.some(
+    suites.some(
       (expected) =>
         !manifests.some(
           (actual) =>
@@ -180,7 +222,7 @@ export function createExecutionPlan(
       inputDigest: hashValue({ suite, targets, releasePlanDigest, testDigest }),
     });
   };
-  return ExecutionPlanSchema.parse({
+  return schema.parse({
     schemaVersion: 1,
     releasePlanDigest,
     ...(publicContentDigest ? { publicContentDigest } : {}),

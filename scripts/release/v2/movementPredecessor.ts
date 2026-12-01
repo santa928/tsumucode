@@ -4,7 +4,13 @@ import { z } from 'zod';
 import { AppRecordSchema, parseAppBinding } from './appRecord';
 import { BaselineProofSchema, CapturedBaselineSchema, validateCapturedBaseline } from './parent';
 import { ArtifactManifestSchema, hashBytes, hashValue } from './identity';
-import { ExecutionPlanSchema, createExecutionPlan } from './executionPlan';
+import {
+  ExecutionPlanSchema,
+  PythonFirstExecutionPlanSchema,
+  createExecutionPlan,
+  replayPythonFirstExecutionPlan,
+} from './executionPlan';
+import { assertFixedPythonFirstAnchor } from './pythonFirstAnchorIdentity';
 import { MovementLearnerAcceptanceSchema } from './learnerMovement';
 import { PYTHON_REFERENCE_UPDATE } from './pythonReferenceCarry';
 import {
@@ -56,6 +62,9 @@ const HistorySchema = z
       .strict(),
   })
   .strict();
+const FixedHistorySchema = HistorySchema.extend({
+  bundle: HistorySchema.shape.bundle.extend({ executionPlan: PythonFirstExecutionPlanSchema }),
+});
 const QualificationHistorySchema = z
   .object({
     schemaVersion: z.literal(1),
@@ -109,9 +118,11 @@ export function verifyPythonMovementPredecessor(
     baseline: unknown,
   ) => { readonly declarationDigest: string },
 ) {
-  const parsed = HistorySchema.safeParse(input);
+  const fixed = baseline.sourceCommit === 'b9306eb3414e69a2068603cfdbf2706ebe4e9284';
+  const parsed = (fixed ? FixedHistorySchema : HistorySchema).safeParse(input);
   if (!parsed.success) throw Error('Python predecessor history is missing or malformed');
   const history = parsed.data;
+  if (fixed) assertFixedPythonFirstAnchor(history.proof, Buffer.from(history.tagObject));
   if (hashValue(input) !== expectedDigest) throw Error('Python predecessor payload digest differs');
   // proofの自己hashではなく、呼出側の認証済みbaselineのsourceRecordDigestへ一致させる。
   validateCapturedBaseline({ baseline, proof: history.proof });
@@ -169,7 +180,7 @@ export function verifyPythonMovementPredecessor(
     snapshot.plan.inventoryDigest !== record.inventoryDigest ||
     hashValue(executionPlan) !==
       hashValue(
-        createExecutionPlan(
+        (fixed ? replayPythonFirstExecutionPlan : createExecutionPlan)(
           snapshot.plan,
           executionPlan.testManifests,
           hashValue(snapshot.publicContent),
