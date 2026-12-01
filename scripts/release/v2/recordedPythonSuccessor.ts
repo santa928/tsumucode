@@ -5,7 +5,10 @@ import { createExecutionPlan, ExecutionPlanSchema } from './executionPlan';
 import { ArtifactManifestSchema, hashBytes, hashValue } from './identity';
 import { BaselineProofSchema, CapturedBaselineSchema, validateCapturedBaseline } from './parent';
 import { assertFixedPythonFirstAnchor } from './pythonFirstAnchorIdentity';
-import { verifyPythonMovementPredecessor } from './movementPredecessor';
+import {
+  MovementPredecessorSummarySchema,
+  verifyPythonMovementPredecessor,
+} from './movementPredecessor';
 import type { BaselineSchema } from './schema';
 import { BuildIdentitySchema, DigestSchema, InventorySchema, PlanSchema } from './schema';
 
@@ -158,7 +161,7 @@ export function verifyRecordedPythonSuccessor(
   const python = baseline.inventory.courses.find((course) => course.id === 'python-basics');
   if (!python || hashValue(python) !== summary.pythonCourseDigest)
     throw Error('Published Python course differs after retirement');
-  return {
+  return MovementPredecessorSummarySchema.parse({
     ...summary,
     successor: {
       sourceCommit: baseline.sourceCommit,
@@ -166,5 +169,5 @@ export function verifyRecordedPythonSuccessor(
       sourceRecordDigest: baseline.sourceRecordDigest,
       qualificationDigest: record.qualificationDigest,
     },
-  };
+  });
 }

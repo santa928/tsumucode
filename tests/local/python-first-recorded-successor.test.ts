@@ -1,6 +1,8 @@
 // Run explicitly with the original four ZIPs in TSUMUCODE_HISTORICAL_ARCHIVES.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import path from 'node:path';
 import { test } from 'node:test';
 import { hashValue } from '../../scripts/release/v2/identity';
 import { readPythonFirstArchive } from '../../scripts/release/v2/pythonFirstArchives';
@@ -75,4 +77,67 @@ await test('the original Python-first bundle, four learner carries and original 
       verifyMovementInputs,
     ),
   );
+});
+
+await test('the same-run history member can be reopened without raw ZIPs, with only the two recorded publications', async () => {
+  const {
+    buildRecordedHistory,
+    parseRecordedHistory,
+    readRecordedHistory,
+    recordedHistoryReference,
+    recordedHistoryMember,
+  } = await import('../../scripts/release/v2/recordedHistoryFile');
+  const bytes = await buildRecordedHistory(process.cwd(), directory);
+  assert.ok(bytes.length < 2 * 1024 * 1024);
+  const history = parseRecordedHistory(bytes);
+  assert.deepEqual(history.publication, publication);
+  assert.equal(
+    verifyPythonMovementPredecessor(
+      history.pythonFirst,
+      result.captured.baseline,
+      hashValue(history.pythonFirst),
+      verifyMovementInputs,
+    ).replacementIntentCount,
+    10,
+  );
+  const root = await mkdtemp('/tmp/tsumucode-history-replay-');
+  try {
+    await assert.rejects(readRecordedHistory(root, recordedHistoryReference));
+    await mkdir(path.join(root, '.release-v2'));
+    await writeFile(path.join(root, recordedHistoryMember), bytes, { flag: 'wx' });
+    assert.deepEqual(await readRecordedHistory(root, recordedHistoryReference), history);
+    await assert.rejects(
+      readRecordedHistory(root, { ...recordedHistoryReference, path: '/elsewhere' }),
+    );
+    await assert.rejects(
+      readRecordedHistory(root, { ...recordedHistoryReference, digest: '0'.repeat(64) }),
+    );
+    const relabeled = {
+      ...result.captured.baseline,
+      sourceCommit: '820f572c29d6477b722394c29349d57611931855',
+    };
+    const wrong = {
+      kind: 'recorded-python-successor-v1',
+      proof: result.captured.proof,
+      ...history,
+    };
+    assert.throws(
+      () => verifyRecordedPythonSuccessor(wrong, relabeled, hashValue(wrong), verifyMovementInputs),
+      /identity differs/,
+    );
+    const recursive = { ...wrong, pythonFirst: wrong };
+    assert.throws(() =>
+      verifyRecordedPythonSuccessor(
+        recursive,
+        relabeled,
+        hashValue(recursive),
+        verifyMovementInputs,
+      ),
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+  const corrupt = Buffer.from(bytes);
+  corrupt[50] = corrupt[50]! ^ 32;
+  assert.throws(() => parseRecordedHistory(corrupt));
 });

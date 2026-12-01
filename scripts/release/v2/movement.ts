@@ -9,6 +9,10 @@ import type { AuthoringExercise, CompiledCourseArtifacts } from '../../content/c
 import { builtinFixtureDigests, fixtureFiles, fixtureSourceDigest } from './fixtureSource';
 import { hashArtifact, hashBytes, hashValue, repositoryEnvironment } from './identity';
 import { MOVEMENT_ID, MovementStageSchema, stageMoves, stageRechecks } from './movementStage';
+import {
+  verifyRecordedPythonSuccessor,
+  recordedPythonSuccessorSource,
+} from './recordedPythonSuccessor';
 import { verifyPythonMovementPredecessor } from './movementPredecessor';
 import { MovementBaselineProofsSchema, resolveMovementBaseline } from './movementBaseline';
 import {
@@ -550,9 +554,21 @@ export function verifyMovementInputs(
     if (!old || !current || hashValue(old) !== hashValue(current))
       throw Error('Unconsumed movement course differs: ' + untouched);
   }
+  const recorded = baseline.sourceCommit === recordedPythonSuccessorSource;
+  if (
+    stage === 'react-after-python' &&
+    recorded &&
+    (!inputs.baselineProofs ||
+      Date.parse(inputs.baselineProofs.original.observedAt) >
+        Date.parse(inputs.baselineProofs.current.observedAt))
+  )
+    throw Error('Missing or out-of-order retirement baseline observations');
+  const verifyPredecessor = recorded
+    ? verifyRecordedPythonSuccessor
+    : verifyPythonMovementPredecessor;
   const predecessorSummary =
     stage === 'react-after-python'
-      ? verifyPythonMovementPredecessor(
+      ? verifyPredecessor(
           inputs.predecessor,
           baseline,
           body.predecessorDigest!,
@@ -858,7 +874,7 @@ export async function inspectMovementReplacementOriginal(
 }
 
 /** 固定policyが存在する場合だけ読み、未指定時の既存の厳格な挙動を維持する。 */
-export async function readMovementDeclaration(root: string, inventoryDigest?: string) {
+export async function readMovementPolicyFile(root: string) {
   let bytes: string | undefined;
   for (const file of ['docs/quality/movement-eb2-v2.json', 'docs/quality/movement-v2.json']) {
     try {
@@ -870,7 +886,12 @@ export async function readMovementDeclaration(root: string, inventoryDigest?: st
   }
   if (bytes === undefined) return undefined;
   if (Buffer.byteLength(bytes) > 4 * 1024 * 1024) throw Error('Movement declaration exceeds limit');
-  const declaration = MovementDeclarationSchema.parse(JSON.parse(bytes) as unknown);
+  return MovementDeclarationSchema.parse(JSON.parse(bytes) as unknown);
+}
+
+export async function readMovementDeclaration(root: string, inventoryDigest?: string) {
+  const declaration = await readMovementPolicyFile(root);
+  if (!declaration) return undefined;
   const continuation = isJavascriptContinuation(declaration, inventoryDigest);
   const sourceCommit = continuation
     ? javascriptContinuation.sourceCommit

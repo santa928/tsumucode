@@ -282,9 +282,61 @@ jobs:
           retention-days: 7
 
   # Both read-only admission and explicit publication freeze one candidate in this run.
-  build:
+  candidate_parent:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && ((inputs.migration_checks == true && inputs.deploy != true) || (inputs.migration_checks != true && inputs.deploy == true && inputs.release_mode == 'candidate'))
     needs: resolve
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    env:
+      BASE_PATH: /${{ github.event.repository.name }}/
+    outputs:
+      inputs_id: ${{ steps.parent_inputs.outputs['artifact-id'] }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build fixed verification image
+        run: ./scripts/docker-compose.sh build app
+      - name: Capture actual deployed parent
+        run: ./scripts/docker-compose.sh run --rm app npm run release:flow -- baseline --repository "$GITHUB_REPOSITORY" --site-url https://santa928.github.io/tsumucode/ --output .release-v2/baseline.json
+      - name: Select history required by this parent and stage
+        id: history
+        run: |
+          needed=$(./scripts/docker-compose.sh run --rm -T app node --import tsx scripts/release/v2/recordedHistoryAcquisition.ts needed)
+          case "$needed" in true|false) ;; *) exit 1 ;; esac
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+      - name: Read pinned GitHub archives
+        if: steps.history.outputs.needed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -m 700 "$RUNNER_TEMP/python-history"
+          docker run --rm --user "$(id -u):$(id -g)" --read-only --security-opt no-new-privileges --cap-drop ALL -e GH_TOKEN \
+            -v "$PWD/scripts/release/v2/recordedArchiveTransport.ts:/download.mts:ro" \
+            -v "$RUNNER_TEMP/python-history:/archives" \
+            node:24.18.0-bookworm-slim@sha256:cb4e8f7c443347358b7875e717c29e27bf9befc8f5a26cf18af3c3dec80e58c5 node /download.mts
+      - name: Select immutable historical protocol members
+        if: steps.history.outputs.needed == 'true'
+        run: ./scripts/docker-compose.sh run --rm -v "$RUNNER_TEMP/python-history:/archives:ro" app node --import tsx scripts/release/v2/recordedHistoryAcquisition.ts collect
+      - name: Forward this run's captured inputs
+        id: parent_inputs
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: candidate-parent-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .release-v2/baseline.json
+            .release-v2/python-successor-history.json.gz
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  build:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && ((inputs.migration_checks == true && inputs.deploy != true) || (inputs.migration_checks != true && inputs.deploy == true && inputs.release_mode == 'candidate'))
+    needs: candidate_parent
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -303,11 +355,17 @@ jobs:
           persist-credentials: false
       - name: Build fixed verification image
         run: ./scripts/docker-compose.sh build app
-      - name: Capture actual deployed parent and compile the single delivery tree
+      - name: Require the captured parent artifact ID
         env:
-          SITE_URL: https://santa928.github.io/tsumucode/
+          PARENT_INPUTS_ID: ${{ needs.candidate_parent.outputs.inputs_id }}
+        run: '[[ "$PARENT_INPUTS_ID" =~ ^[1-9][0-9]*$ ]]'
+      - name: Download exact same-run parent inputs
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          artifact-ids: ${{ needs.candidate_parent.outputs.inputs_id }}
+          path: .release-v2
+      - name: Compile the single delivery tree
         run: |
-          ./scripts/docker-compose.sh run --rm app npm run release:flow -- baseline --repository "$GITHUB_REPOSITORY" --site-url "$SITE_URL" --output .release-v2/baseline.json
           ./scripts/docker-compose.sh run --rm app npm run release:flow -- prepare --retirement-policy python-first-v1 --baseline .release-v2/baseline.json --output .release-v2/preparation.json
           ./scripts/docker-compose.sh run --rm app npm run release:flow -- stage-content --retirement-policy python-first-v1 --output .release-v2/content-receipts.json
       - name: Build public app once

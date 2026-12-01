@@ -33,6 +33,17 @@ export const MovementPredecessorSummarySchema = z
     pythonCourseDigest: DigestSchema,
     movedFixtureCount: z.literal(28),
     replacementIntentCount: z.literal(10),
+    successor: z
+      .object({
+        sourceCommit: z.literal('820f572c29d6477b722394c29349d57611931855'),
+        deploymentId: z.literal('7883955817'),
+        sourceRecordDigest: DigestSchema,
+        qualificationDigest: z.literal(
+          '1074d3f6bcff129bd0ecdf6e346ca1fec71909a665a9ff5cb17cf673c93f2a44',
+        ),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 

@@ -53,3 +53,34 @@ describe('staged same-run candidate migration', () => {
     expect(guard?.run).toBe('exit 1');
   });
 });
+
+it('isolates cross-run reads and forwards the fixed history member with the same-run baseline', () => {
+  const { jobs } = read(),
+    parent = jobs.candidate_parent!,
+    build = jobs.build!;
+  expect(parent.if).toBe(build.if);
+  expect(parent.needs).toBe('resolve');
+  expect(parent.permissions).toEqual({ contents: 'read', actions: 'read' });
+  const steps = parent.steps!;
+  const download = steps.findIndex((step) => step.name === 'Read pinned GitHub archives');
+  expect(
+    steps.slice(0, download).some((step) => step.run?.includes('release:flow -- baseline')),
+  ).toBe(true);
+  expect(steps[download]?.if).toBe("steps.history.outputs.needed == 'true'");
+  expect(steps[download]?.run).toContain('--cap-drop ALL -e GH_TOKEN');
+  expect(steps[download]?.run).not.toContain('npm');
+  expect(steps.filter((step) => JSON.stringify(step).includes('GH_TOKEN'))).toHaveLength(1);
+  expect(steps.find((step) => step.id === 'parent_inputs')?.with?.path).toBe(
+    '.release-v2/baseline.json\n.release-v2/python-successor-history.json.gz\n',
+  );
+  expect(build.needs).toBe('candidate_parent');
+  expect(
+    build.steps?.find((step) => step.uses?.includes('actions/download-artifact'))?.with,
+  ).toEqual({
+    'artifact-ids': '${{ needs.candidate_parent.outputs.inputs_id }}',
+    path: '.release-v2',
+  });
+  expect(build.steps?.find((step) => step.id === 'candidate_metadata')?.with?.path).toBe(
+    '.release-v2',
+  );
+});

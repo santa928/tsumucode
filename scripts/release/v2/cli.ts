@@ -1,3 +1,4 @@
+import { expandRecordedPredecessor } from './recordedHistoryFile';
 import { lstat, mkdtemp, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -78,7 +79,11 @@ async function snapshotMovement(
     throw Error('Movement snapshot differs from source policy');
   return snapshot.movementInputs === undefined
     ? undefined
-    : verifyMovementInputs(snapshot.movementInputs, snapshot.inventory, baseline);
+    : verifyMovementInputs(
+        await expandRecordedPredecessor(root, snapshot.movementInputs),
+        snapshot.inventory,
+        baseline,
+      );
 }
 function required(value: string | undefined, name: string) {
   if (!value) throw new Error('Missing ' + name);
