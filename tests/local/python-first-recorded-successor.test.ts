@@ -4,7 +4,9 @@ import { execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
-import { hashValue } from '../../scripts/release/v2/identity';
+import { parseAppBinding } from '../../scripts/release/v2/appRecord';
+import { InventorySchema } from '../../scripts/release/v2/schema';
+import { hashBytes, hashValue } from '../../scripts/release/v2/identity';
 import { readPythonFirstArchive } from '../../scripts/release/v2/pythonFirstArchives';
 import {
   inspectRecordedPythonSuccessor,
@@ -140,4 +142,73 @@ await test('the same-run history member can be reopened without raw ZIPs, with o
   const corrupt = Buffer.from(bytes);
   corrupt[50] = corrupt[50]! ^ 32;
   assert.throws(() => parseRecordedHistory(corrupt));
+});
+
+await test('the top-level verifier replays exactly one successor at the verified publication observation', async () => {
+  const { record, publicFiles } = result;
+  const ref = 'refs/tags/tsumucode-app-44287505917-7883955817';
+  const source = execFileSync('git', ['rev-parse', ref + '^{}'], { encoding: 'utf8' }).trim();
+  const binding = parseAppBinding(
+    publication.tagObject.slice(publication.tagObject.indexOf('\n\n') + 2),
+    source,
+    {
+      repository: record.repository,
+      deploymentId: record.deploymentId,
+      workflowHeadCommit: record.workflowHeadCommit,
+      runId: record.candidate.runId,
+      siteUrl: record.siteUrl,
+    },
+  );
+  // Historical test input at the tag's recorded public observation, never a fresh baseline capture.
+  const proof = {
+    schemaVersion: 1,
+    repository: record.repository,
+    deploymentId: record.deploymentId,
+    sourceCommit: binding.sourceCommit,
+    workflowHeadCommit: binding.workflowHeadCommit,
+    runId: binding.runId,
+    tag: ref,
+    tagDigest: hashBytes(publication.tagObject),
+    artifactDigest: binding.artifactDigest,
+    artifactDigestFormat: binding.artifactDigestFormat,
+    projection: binding.projection,
+    inventoryDigest: binding.inventoryDigest,
+    publicContentDigest: binding.publicContentDigest,
+    publicFiles,
+    observedAt: record.observedAt,
+  };
+  const sourceRecordDigest = 'b6c73f9ed1d6e49313892faabdc3e52ec2af8512b5dfc586e58d45b5f84513ec';
+  assert.equal(hashValue(proof), sourceRecordDigest);
+  const { snapshot } = publication.bundle as { snapshot: { inventory: unknown } };
+  const baseline = {
+    sourceCommit: source,
+    deploymentId: record.deploymentId,
+    artifactDigest: binding.artifactDigest,
+    sourceRecordDigest,
+    inventory: InventorySchema.parse(snapshot.inventory),
+  };
+  const input = {
+    kind: 'recorded-python-successor-v1',
+    proof,
+    publication,
+    pythonFirst: {
+      proof: result.captured.proof,
+      tagObject: oldTag,
+      bundle: await readPythonFirstArchive(directory, '13816160734'),
+      qualification: await readPythonFirstArchive(directory, '13820014017'),
+    },
+  };
+  const summary = verifyRecordedPythonSuccessor(
+    input,
+    baseline,
+    hashValue(input),
+    verifyMovementInputs,
+  );
+  assert.equal(summary.sourceCommit, 'b9306eb3414e69a2068603cfdbf2706ebe4e9284');
+  assert.deepEqual(summary.successor, {
+    sourceCommit: '820f572c29d6477b722394c29349d57611931855',
+    deploymentId: '7883955817',
+    sourceRecordDigest,
+    qualificationDigest: '1074d3f6bcff129bd0ecdf6e346ca1fec71909a665a9ff5cb17cf673c93f2a44',
+  });
 });

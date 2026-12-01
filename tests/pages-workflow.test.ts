@@ -234,12 +234,16 @@ describe('TsumuCode Pages workflow', () => {
 
   it('すべての外部Actionを実在確認済み40文字commit SHAへ固定する', () => {
     const { source } = workflow();
-    const references = [...source.matchAll(/^\s*uses:\s+([^\s]+)$/gmu)].map((match) => match[1]);
+    const parent = readFileSync(new URL('release-v2-parent.yml', workflowUrl), 'utf8');
+    const references = [
+      ...(source + '\n' + parent).matchAll(/^\s*(?:- )?uses:\s+([^\s]+)$/gmu),
+    ].map((match) => match[1]);
 
     expect(references.length).toBeGreaterThanOrEqual(5);
     for (const reference of references) {
       if (reference?.startsWith('./'))
         expect([
+          './.github/workflows/release-v2-parent.yml',
           './.github/workflows/release-v2-checks.yml',
           './.github/workflows/release-v2-publish.yml',
         ]).toContain(reference);
