@@ -176,16 +176,16 @@ lessons:
       後着通知は解除後の旧DOM入力Eventであり、通信やキュー済callbackの検証ではない。Reviewer独自実行/hash再計算、Slide抜粋の単独全実行、説明能力の実測、人間受入・物理実機・全React完成・正式公開の承認へ読み替えない。最終関連Gateは別途確認する。Course/台帳の公開状態と公開SHA/hashはdraftを維持する。
       2026-10-07.7: Reviewer review_issue109が追加25コード・概念図と説明を独立読解し、390px全25画像とPC代表5画像の計30画像を実見して変更15Lessonを再承認。accuracy/goalExerciseAlignmentはapproved、新たな未説明語・解答漏洩・追加必須指摘は各0。作者の追加4掲載例strictTS/実React・JSDOM成功と既存の有効な演習実行をexamplesExecutedの根拠とし、独自実行・hash再計算はしていない。25SlideのPC/390px表示・画像読込・axe・横overflow・末尾Scroll/Pagerの2テストretry0成功を原JSON確認。WebKit Refの未解決フォーカス判定、Course全体の受入、人の初心者理解、物理実機、正式公開は承認に含まない。Course/台帳はdraftを維持する。
   - lessonId: 'react-ch01-l11-compose'
-    authorId: 'root-representative-editor'
-    reviewerId: 'react-content-c91d-20261125'
-    sourceHash: '21a888477a3d24ef1c3ce78ce131e0d8e6b8ccc5fff3767f6d2723633d36470d'
+    authorId: 'TsumuCode project'
+    reviewerId: 'Codex-content-c7b0-20261201'
+    sourceHash: 'c163a62d9f0b32182d13517357a977caa5cdb35847d2af1f23b2eb02e9a04db2'
     accuracy: 'approved'
     goalExerciseAlignment: 'approved'
     unexplainedTerms: 0
     hintLeakage: 0
     examplesExecuted: true
     decision: 'approved'
-    notes: '予測の開示前後、任意ヒント、入力の切替・非表示・再表示を確認した。'
+    notes: '前のレッスンの例でsetup・依存配列・解除関数を確認。即時解除は課題専用の案内、TS2345は型の案内になった。解除関数をその場で呼んで返す例は購読が残らず不合格。関数を返す例は切替・非表示・再表示を経て合格した。'
   - lessonId: react-ch01-l12
     authorId: tsumucode-react-hook-authoring
     reviewerId: review_issue109
@@ -225,16 +225,16 @@ lessons:
     decision: 'approved'
     notes: '掲載例と2問の予測、個別の本の連続切替と初期化を確認した。'
   - lessonId: 'react-ch02-l03'
-    authorId: 'root-representative-editor'
-    reviewerId: 'react-content-c91d-20261125'
-    sourceHash: 'c1a8a51c35313439c7adcfe6108df38cb5ce3c3c3566f34d16699499b656fb01'
+    authorId: 'TsumuCode project'
+    reviewerId: 'Codex-content-review-cbac-20261201'
+    sourceHash: '9e7a04999a185340c511e6a2fd3ef24697a01425821be76695fdec13021a8e5f'
     accuracy: 'approved'
     goalExerciseAlignment: 'approved'
     unexplainedTerms: 0
     hintLeakage: 0
     examplesExecuted: true
     decision: 'approved'
-    notes: '掲載例と2問の予測、未読0件から全冊へ戻す操作と件数の採点を確認した。'
+    notes: 'BookCardが受け取るbook・onToggleと、aria-pressedが選択状態を伝える説明を確認。件数欄がない例では日本語の修正案内が表示され、完成例では絞り込み・読了・リセットが動作した。'
   - lessonId: 'react-ch02-l04'
     authorId: 'root-representative-editor'
     reviewerId: 'react-content-c91d-20261125'
