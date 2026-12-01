@@ -25,22 +25,34 @@ for (const suffix of ['06', '11']) {
       await expect(instructions).toContainText('aria-invalid');
     } else {
       await expect(instructions).toContainText('空文字列で始まるState');
-      await expect(instructions).toContainText('[target]');
+      await expect(instructions).toContainText('対象を切り替えたとき');
       await expect(instructions).toContainText('cleanup');
     }
     await instructions.getByRole('button', { name: /^手順 2：/u }).click();
     await expect(instructions).toContainText(suffix === '06' ? 'currentTarget.value' : '購読中0');
     await instructions.getByRole('button', { name: /^手順 1：/u }).click();
     await page.getByRole('button', { name: 'プレビューを更新', exact: true }).click();
-    await expect(
-      page.getByText('型を確認してください。まだ実行・採点していません。', { exact: true }),
-    ).toBeVisible();
+    const typeError = page.getByText('型を確認してください。まだ実行・採点していません。', {
+      exact: true,
+    });
     const source = await readFile(`${root}/solution/components.tsx`, 'utf8');
-    await page.getByRole('tab', { name: 'components.tsx', exact: true }).click();
     const editor = page.getByRole('textbox', {
       name: 'components.tsx のコードエディター',
       exact: true,
     });
+    if (suffix === '11') {
+      await expect(
+        page.getByRole('status').filter({ hasText: '手順1から始めましょう' }),
+      ).toBeVisible();
+      await expect(typeError).toHaveCount(0);
+      const diagnostics = page.getByRole('list', { name: 'コード診断' });
+      await expect(diagnostics.getByRole('listitem')).toHaveCount(0);
+      await editor.fill(source.replace('<section>', '<section aria-live="loud">'));
+      await page.getByRole('button', { name: 'プレビューを更新', exact: true }).click();
+      await expect(diagnostics).toContainText('loud');
+    }
+    await expect(typeError).toBeVisible();
+    await page.getByRole('tab', { name: 'components.tsx', exact: true }).click();
     await editor.focus();
     await editor.press(process.platform === 'darwin' ? 'Meta+A' : 'Control+A');
     await page.keyboard.insertText(source);

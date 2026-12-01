@@ -447,11 +447,6 @@ function EditableSession({
     previewSyntaxError === undefined
       ? ''
       : `コードにエラーがあるため、まだプレビューを表示できません。${previewErrorTarget}案内を確認し、直したら「プレビューを更新」を押してください。`;
-  // 実行失敗の案内はその実行結果だけに結び付け、自動再描画での復帰後に残さない。
-  // 保存・Resetなど別操作の失敗は従来のoperationErrorとして保持する。
-  const displayedOperationError =
-    operationError ??
-    (executionFailure?.result === state.executionResult ? executionFailure?.message : undefined);
   const initializationChain = useRef<
     | {
         controller: LearningSessionController;
@@ -478,6 +473,27 @@ function EditableSession({
       starterPaths.some((path) => state.files[path] !== starterFiles[path])
     );
   }, [starterFiles, state.files]);
+  // 配布時のEffect課題に限り、既知の未実装診断を開始案内として表示する。
+  const diagnostic = state.executionResult?.diagnostics[0];
+  const showEffectStarterGuidance =
+    exercise.id === 'react-ch01-l11-compose-e01' &&
+    !canReset &&
+    state.executionResult?.status === 'type-error' &&
+    state.executionResult.executionRevision === state.executionRevision &&
+    state.executionResult.diagnostics.length === 1 &&
+    diagnostic?.code === 'react-type-error-0' &&
+    diagnostic.file === 'components.tsx' &&
+    diagnostic.learnerMessage === '最上位で空文字列のStateを1つ作ります。';
+  // 実行失敗の案内はその実行結果だけに結び付け、自動再描画での復帰後に残さない。
+  // 保存・Resetなど別操作の失敗は従来のoperationErrorとして保持する。
+  const displayedOperationError =
+    operationError ??
+    (!showEffectStarterGuidance && executionFailure?.result === state.executionResult
+      ? executionFailure?.message
+      : undefined);
+  const typeErrorStatus = showEffectStarterGuidance
+    ? '処理は未実装です。手順1から始めましょう。まだ実行・採点していません。'
+    : '型を確認してください。まだ実行・採点していません。';
   const workspaceFiles = useMemo(
     () => (operation === 'reset' ? { ...state.files } : state.files),
     [operation, state.files],
@@ -1110,7 +1126,7 @@ function EditableSession({
                   {state.executionResult.status === 'succeeded'
                     ? '実行できました（合否は「判定する」で確認）'
                     : state.executionResult.status === 'type-error'
-                      ? '型を確認してください。まだ実行・採点していません。'
+                      ? typeErrorStatus
                       : state.executionResult.status === 'unsupported'
                         ? 'この環境では未対応です。採点していません。'
                         : state.executionResult.status === 'stopped'
@@ -1203,7 +1219,7 @@ function EditableSession({
                 contentRevision={state.executionRevision}
                 readOnly={!lease.isWritable() || operation === 'reset'}
                 cursors={state.cursors}
-                diagnostics={state.diagnostics}
+                diagnostics={showEffectStarterGuidance ? [] : state.diagnostics}
                 editorFocusRequestId={viewState.editorFocusRequestId}
                 headerAction={
                   <button

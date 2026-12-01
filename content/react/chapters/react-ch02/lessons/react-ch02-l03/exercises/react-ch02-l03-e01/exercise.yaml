@@ -21,15 +21,22 @@ steps:
     file: components.tsx
     target: components.tsxのApp。動く一覧とBookCardを土台に、追加する値と計算を自分で選びます。
     starterAnchor: export function App
-    change:
-      「すべて」「未読」「既読」のbutton（idはそれぞれfilter-all/filter-unread/filter-read）で表示を切り替え、選択中だけaria-pressedをtrueにします。表示件数はidがcountの要素へ「2件」、全体の既読件数はidがsummaryの要素へ「既読1件
-      / 全3件」の形で出してください。
-    observe: 初期表示は3件、既読1件です。絞り込んでも元の3冊を残し、本を切り替えると一覧と2つの件数が更新されます。0件から別条件へ戻せること、idがresetの「最初に戻す」で本と表示条件が戻り、その後も切り替えられることを確かめます。
+    change: まず「未読」で一覧を絞れるようにします。プレビューを更新し、「未読」を押して、最初の3冊から未読の2冊だけになるか確かめましょう。
+    observe: 「すべて」「未読」「既読」のボタンには順にfilter-all、filter-unread、filter-readのidを付けます。選択中のボタンだけaria-pressedをtrueにします。「すべて」に戻すと元の3冊が並びます。
     requiresConceptIds:
       - react-reading-filter
     validationRuleIds:
       - react-ch02-l03-e01-r01
       - react-ch02-l03-e01-r02
+  - id: react-ch02-l03-e01-step02
+    file: components.tsx
+    target: components.tsxのApp。表示中の一覧と、本全体の読書状態に注目します。
+    starterAnchor: export function App
+    change: 表示件数と全体の既読件数を加えます。「未読」に切り替えるだけなら、一覧は2冊になっても全体の既読件数は変わりません。次に1冊を読了にして、両方の件数を比べましょう。
+    observe: 表示件数はidがcountの要素へ「2件」、全体の既読件数はidがsummaryの要素へ「既読1件 / 全3件」の形で出します。0件から別の条件に戻れるか、idがresetの「最初に戻す」で本と表示条件が戻り、その後も切り替えられるか確かめます。
+    requiresConceptIds:
+      - react-reading-filter
+    validationRuleIds:
       - react-ch02-l03-e01-r03
       - react-ch02-l03-e01-r04
 files:
