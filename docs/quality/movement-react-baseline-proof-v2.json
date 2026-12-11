@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "repository": "santa928/tsumucode",
+  "deploymentId": "7883955817",
+  "sourceCommit": "820f572c29d6477b722394c29349d57611931855",
+  "workflowHeadCommit": "820f572c29d6477b722394c29349d57611931855",
+  "runId": "44287505917",
+  "tag": "refs/tags/tsumucode-app-44287505917-7883955817",
+  "tagDigest": "17ac99660fafd7337cb91102a45e6ae8168cc4154e3f13daedbb512b89e9b92a",
+  "artifactDigest": "a03b44390e8c75094e39e171bae60387444b8fd67389c65fb77a926288458843",
+  "artifactDigestFormat": "canonical-dist-v1",
+  "projection": "authoring",
+  "inventoryDigest": "c61ebbdf36d513a03aba29e9783c86bf9709370d64d259703ac173beb9847524",
+  "publicContentDigest": "716936d9a70b52be7af4d724406fd3f11877806be9f8696d78ac6f6cd6541d73",
+  "publicFiles": 479,
+  "observedAt": "2026-12-11T01:55:31.570Z"
+}
