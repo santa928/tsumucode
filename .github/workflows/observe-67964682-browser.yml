@@ -1,0 +1,102 @@
+name: Observe release browser tests at 67964682
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+    branches: [main]
+    paths: [.github/workflows/observe-67964682-browser.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  observe:
+    if: >-
+      github.repository == 'santa928/tsumucode' &&
+      github.event.pull_request.draft == true &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'diagnostics/6796-cross-browser' &&
+      github.event.pull_request.base.sha == '679646829c147af878d5b7eef8829d1a53e70c02'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [firefox, webkit]
+    env:
+      BASE_PATH: /tsumucode/
+      ENGINE: ${{ matrix.engine }}
+      SOURCE: 679646829c147af878d5b7eef8829d1a53e70c02
+      SOURCE_TREE: 5da05851909beea53649e939811244a591a943d9
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Bind the observation to the exact merged source
+        env:
+          OBSERVATION: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$OBSERVATION"
+          test "$(git show -s --format=%P HEAD)" = "$SOURCE"
+          test "$(git diff --name-status "$SOURCE" HEAD)" = $'A\t.github/workflows/observe-67964682-browser.yml'
+          git checkout --detach "$SOURCE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD 'HEAD^{tree}'
+      - name: Build the fixed browser image and local preview
+        run: |
+          set -euo pipefail
+          ./scripts/docker-compose.sh build app
+          ./scripts/docker-compose.sh run --rm -e BASE_PATH app npm run build
+      - name: Run the unchanged suite with one worker and zero retries
+        run: |
+          set -euo pipefail
+          case "$ENGINE" in firefox|webkit) ;; *) exit 1 ;; esac
+          mkdir -m 700 .browser-observation
+          report=.browser-observation/results.json
+          exit_code=0
+          ./scripts/docker-compose.sh run --rm -T -e BASE_PATH -e ENGINE app sh -c '
+            export CI=true TSUMUCODE_RELEASE_V2=1
+            export PLAYWRIGHT_JSON_OUTPUT_FILE=/workspace/.browser-observation/results.json
+            exec node node_modules/@playwright/test/cli.js test \
+              --config=playwright.qualification.config.ts --project="$ENGINE" \
+              --grep-invert @visual-extended --workers=1 --retries=0 \
+              --reporter=json --output=.browser-observation/details
+          ' > "$RUNNER_TEMP/browser-observation.log" 2>&1 || exit_code=$?
+          test -s "$report"
+          git ls-tree -r --name-only "$SOURCE" -- tests/e2e |
+            jq -Rn '[inputs | select(test("^tests/e2e/[a-z0-9-]+\\.spec\\.ts$")) | ltrimstr("tests/e2e/")]' > "$RUNNER_TEMP/test-files.json"
+          jq -ce --arg engine "$ENGINE" --argjson exitCode "$exit_code" --slurpfile tracked "$RUNNER_TEMP/test-files.json" '
+            def uint: type == "number" and . >= 0 and floor == .;
+            def specs: .specs[], (.suites[]? | specs);
+            def location($name):
+              (.location // {}) as $at |
+              if ($at.file | type) == "string" and
+                 ($at.file | endswith("/tests/e2e/" + $name)) and
+                 ($at.line | uint)
+              then $at.line else null end;
+            . as $report |
+            [.suites[] | specs | . as $s | .tests[] |
+              select(.projectName == $engine) |
+              $s.file as $file |
+              if (($file | type) == "string" and ($tracked[0] | index($file)) != null and ($s.line | uint))
+              then {file:$file, testLine:$s.line, status:.status,
+                    assertionLines: [.results[].errors[]? | location($file) | numbers] | unique}
+              else error("unexpected test location") end
+            ] as $tests |
+            ($report.stats | [.expected, .skipped, .unexpected, .flaky]) as $counts |
+            if (($counts | all(uint)) and ($counts | add) == 70 and ($tests | length) == 70 and
+                ($counts == (["expected", "skipped", "unexpected", "flaky"] |
+                  map(. as $status | [$tests[] | select(.status == $status)] | length))) and
+                (($exitCode == 0) == (($counts[2] + $counts[3] + ($report.errors|length)) == 0)))
+            then
+              {engine:$engine, tests:($tests|length), passed:$report.stats.expected,
+               skipped:$report.stats.skipped, failed:$report.stats.unexpected,
+               topLevelErrors:($report.errors|length),
+               unexpected:[$tests[] | select(.status == "unexpected" or .status == "flaky") |
+                           del(.status)]}
+            else error("inconsistent browser report") end' "$report" 2>"$RUNNER_TEMP/browser-summary.err" || { echo 'Invalid observer report' >&2; exit 1; }
+          exit "$exit_code"
