@@ -1,6 +1,7 @@
 import process from 'node:process';
 import console from 'node:console';
 import assert from 'node:assert/strict';
+import { URL } from 'node:url';
 import { mkdir, readFile } from 'node:fs/promises';
 import { chromium, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
@@ -32,6 +33,82 @@ page.on('pageerror', (error) => errors.push(error.message));
 const passed = [];
 const status = () => page.getByText(/^実行状態:/u);
 const preview = () => page.frameLocator('iframe[title="Next.jsの実サーバーPreview"]');
+// 起動前の保存版と新runの応答を区別する。URL、Source、実ID、ヘッダーは記録しない。
+const startupEvents = [];
+const runIds = new Map();
+const knownStates = new Set([
+  'starting',
+  'ready',
+  'applying',
+  'stopping',
+  'stopped',
+  'failed',
+  'idle',
+]);
+const knownReasons = new Set([
+  'stopped',
+  'controller-stopped',
+  'controller-restarted',
+  'client-disconnected',
+  'startup-timeout',
+  'engine-failed',
+  'memory-limit',
+  'server-exited',
+  'idle',
+  'lifetime',
+  'output-limit',
+  'output-failed',
+  'cleanup-failed',
+  'state-save-failed',
+  'apply-failed',
+  'grade-failed',
+]);
+const knownErrors = new Map([
+  ['実行中です。停止後にもう一度実行してください。', 'slot-busy'],
+  ['Source版が更新されています。再取得してください。', 'source-conflict'],
+  ['前回の実行の回収を確認できません。', 'recovery-pending'],
+  ['起動要求の接続が切れました。', 'start-disconnected'],
+]);
+function startupRequest(request) {
+  const url = new URL(request.url());
+  if (url.origin !== 'http://127.0.0.1:4173') return;
+  const match = /^\/api\/workspaces\/(next-ch02-l0[12]-e01)(?:\/(start|source|stop))?$/u.exec(
+    url.pathname,
+  );
+  if (match) return { workspace: match[1], operation: match[2] ?? 'status' };
+}
+function remember(event) {
+  startupEvents.push(event);
+  if (startupEvents.length > 32) startupEvents.shift();
+}
+page.on('requestfailed', (request) => {
+  const event = startupRequest(request);
+  if (event) remember({ ...event, transport: 'failed' });
+});
+page.on('response', async (response) => {
+  const event = startupRequest(response.request());
+  if (!event) return;
+  event.http = response.status();
+  remember(event);
+  try {
+    const data = await response.json();
+    if (!response.ok()) {
+      event.error = knownErrors.get(data?.error) ?? 'other';
+      return;
+    }
+    const run = event.operation === 'start' ? data : data?.lastRun;
+    if (!run) return;
+    if (typeof run.runId === 'string') {
+      if (!runIds.has(run.runId)) runIds.set(run.runId, runIds.size + 1);
+      event.run = runIds.get(run.runId);
+    }
+    event.state = knownStates.has(run.state) ? run.state : 'other';
+    if (run.reason) event.reason = knownReasons.has(run.reason) ? run.reason : 'other';
+    if (typeof run.cleanupPending === 'boolean') event.cleanupPending = run.cleanupPending;
+  } catch {
+    event.bodyUnavailable = true;
+  }
+});
 async function edit(path, source) {
   await page.getByRole('tab', { name: path, exact: true }).click();
   const editor = page.getByRole('textbox', { name: `${path} のコードエディター`, exact: true });
@@ -88,6 +165,7 @@ try {
     await page.getByRole('button', { name: '環境へ接続', exact: true }).click();
     await page.getByRole('button', { name: '保存して起動', exact: true }).click();
     await expect(status()).toContainText('実行可能', { timeout: 25000 });
+    if (chapter === 'next-ch02') console.log(JSON.stringify({ lesson, startupEvents }));
     await grade(
       exercise.fixtures.find(({ id }) => id === 'starter').expectedStatus === 'code-error'
         ? 'コードエラー'
@@ -310,7 +388,9 @@ try {
     }),
   );
 } catch (error) {
-  console.error(JSON.stringify({ passed, errors, status: await status().allTextContents() }));
+  console.error(
+    JSON.stringify({ passed, errors, status: await status().allTextContents(), startupEvents }),
+  );
   await page.screenshot({ path: `${directory}/next-routing-ui-failure.png`, fullPage: true });
   throw error;
 } finally {
