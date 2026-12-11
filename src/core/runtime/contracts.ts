@@ -28,6 +28,10 @@ export interface ResolvedPreviewAsset {
   readonly url: string;
 }
 
+/** 同一フレームのDOM反映を観測する上限。静的採点・操作後の観測で共有する。 */
+export const DOM_OBSERVATION_TIMEOUT_MS = 750;
+export const DOM_OBSERVATION_INTERVAL_MS = 25;
+
 export interface SnapshotPolicy {
   readonly selectors: readonly string[];
   /** 要求された可視native text inputだけのlive値を観測する。旧policyでは省略。 */
@@ -127,7 +131,7 @@ export interface SnapshotRequest {
   readonly executionRevision: number;
   readonly requestId: string;
   readonly policy: SnapshotPolicy;
-  /** Interaction polling中だけtrueにし、観測前にlearner timerを停止しない。 */
+  /** 操作後または固定Effectの初期同期を観測する間だけtrue。静的採点時はタイマーを停止する。 */
   readonly preserveTimers?: boolean;
 }
 

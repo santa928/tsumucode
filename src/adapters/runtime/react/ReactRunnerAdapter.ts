@@ -1,14 +1,16 @@
 import { z } from 'zod';
 import { ReactExerciseRuntimeSchema } from '../../../core/content/schema';
-import type {
-  InteractionRequest,
-  InteractionResult,
-  PreviewSnapshot,
-  RunnerAdapter,
-  RunnerDiagnostic,
-  RunnerInput,
-  RunnerRenderResult,
-  SnapshotRequest,
+import {
+  DOM_OBSERVATION_INTERVAL_MS,
+  DOM_OBSERVATION_TIMEOUT_MS,
+  type InteractionRequest,
+  type InteractionResult,
+  type PreviewSnapshot,
+  type RunnerAdapter,
+  type RunnerDiagnostic,
+  type RunnerInput,
+  type RunnerRenderResult,
+  type SnapshotRequest,
 } from '../../../core/runtime/contracts';
 import { JavaScriptRunnerAdapter } from '../javascript/runner/JavaScriptRunnerAdapter';
 import { createReactCompilerClient } from './ReactCompilerClient';
@@ -173,10 +175,16 @@ export class ReactRunnerAdapter implements RunnerAdapter {
         result.executionRevision !== snapshot.executionRevision
       )
         throw new Error('React runner identity mismatch');
+      const initialDiagnostics =
+        runtime.data.runtime.profile === 'effect-sync-v1' &&
+        !result.diagnostics.some((item) => item.severity === 'error')
+          ? await this.#observeInitialEffect(runner, snapshot, generation)
+          : [];
+      this.#assertCurrent(generation);
       this.#source = { maps: compiled.sourceMaps, files, profile: runtime.data.runtime.profile };
       return {
         ...result,
-        diagnostics: this.#map(result.diagnostics),
+        diagnostics: this.#map([...result.diagnostics, ...initialDiagnostics]),
         evidence: [...result.evidence, { id: 'react.source-sha256', value: sourceHash }],
       };
     })();
@@ -187,6 +195,61 @@ export class ReactRunnerAdapter implements RunnerAdapter {
         this.#compiler = undefined;
       }
     });
+  }
+
+  /** 固定購読が初期値を通知してもReactの再描画は次のタスクになる。未操作のフレームでそのcommitを待つ。 */
+  async #observeInitialEffect(
+    runner: RunnerAdapter,
+    input: RunnerInput,
+    generation: number,
+  ): Promise<readonly RunnerDiagnostic[]> {
+    const deadline = Date.now() + DOM_OBSERVATION_TIMEOUT_MS;
+    for (;;) {
+      this.#assertCurrent(generation);
+      const probe = await runner.requestSnapshot({
+        exerciseSessionId: input.exerciseSessionId,
+        executionRevision: input.executionRevision,
+        requestId: crypto.randomUUID(),
+        preserveTimers: true,
+        policy: {
+          selectors: ['#source-a', '#observed'],
+          inputValueSelectors: ['#source-a'],
+          attributes: [],
+          computedStyles: [],
+          focusVisibleSelectors: [],
+          focusVisibleComputedStyles: [],
+          includeAllElements: false,
+        },
+      });
+      this.#assertCurrent(generation);
+      if (
+        probe.exerciseSessionId !== input.exerciseSessionId ||
+        probe.executionRevision !== input.executionRevision ||
+        probe.viewport.id !== input.viewport.id ||
+        probe.viewport.width !== input.viewport.width ||
+        probe.viewport.height !== input.viewport.height
+      )
+        throw Error('Effect初期表示のSnapshotが今回の描画と一致しません');
+      const diagnostics = probe.runtimeObservation?.diagnostics ?? [];
+      const value = probe.nodes.find((node) =>
+        node.matchedSelectors.includes('#source-a'),
+      )?.inputValue;
+      const observed = probe.nodes.find((node) =>
+        node.matchedSelectors.includes('#observed'),
+      )?.text;
+      if (
+        diagnostics.length ||
+        (value !== undefined && observed === value) ||
+        Date.now() >= deadline
+      )
+        return diagnostics;
+      await new Promise<void>((resolve) =>
+        setTimeout(
+          resolve,
+          Math.min(DOM_OBSERVATION_INTERVAL_MS, Math.max(0, deadline - Date.now())),
+        ),
+      );
+    }
   }
 
   /** 同じactive runの認証済みSnapshotだけを既存Runnerから取得する。 */

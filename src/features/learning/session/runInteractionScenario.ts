@@ -3,19 +3,19 @@ import type {
   JavaScriptInteractionScenario,
   PreviewViewport,
 } from '../../../core/content/types';
-import type {
-  InteractionCheckpointResult,
-  InteractionRequest,
-  InteractionResult,
-  RunnerRenderResult,
-  SnapshotPolicy,
-  SnapshotRequest,
-  PreviewSnapshot,
+import {
+  DOM_OBSERVATION_INTERVAL_MS,
+  DOM_OBSERVATION_TIMEOUT_MS,
+  type InteractionCheckpointResult,
+  type InteractionRequest,
+  type InteractionResult,
+  type RunnerRenderResult,
+  type SnapshotPolicy,
+  type SnapshotRequest,
+  type PreviewSnapshot,
 } from '../../../core/runtime/contracts';
 import { evaluateInteractionCheckpoint } from './evaluateInteractionCheckpoint';
 
-const INTERACTION_POLL_INTERVAL_MS = 25;
-const INTERACTION_POLL_TIMEOUT_MS = 750;
 const MAX_INTERACTION_POLICY_ITEMS = 64;
 
 /** ScenarioのDOM期待値を既存Validator policyへ重複なく追加する。 */
@@ -136,7 +136,7 @@ export async function runInteractionScenario(
     }
     for (const checkpoint of scenario.checkpoints) {
       if (checkpoint.afterActionId !== action.id) continue;
-      const deadline = Date.now() + INTERACTION_POLL_TIMEOUT_MS;
+      const deadline = Date.now() + DOM_OBSERVATION_TIMEOUT_MS;
       for (;;) {
         input.assertFresh();
         const snapshot = await input.requestSnapshot({
@@ -180,7 +180,7 @@ export async function runInteractionScenario(
         await new Promise<void>((resolve) => {
           setTimeout(
             resolve,
-            Math.min(INTERACTION_POLL_INTERVAL_MS, Math.max(0, deadline - Date.now())),
+            Math.min(DOM_OBSERVATION_INTERVAL_MS, Math.max(0, deadline - Date.now())),
           );
         });
         input.assertFresh();

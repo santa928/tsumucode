@@ -130,3 +130,35 @@ for (const suffix of ['06', '11']) {
     await expect(page.getByTestId('learning-completion')).toBeVisible({ timeout: 60_000 });
   });
 }
+
+test('Effectの初回通知が遅れてcommitされても実際の文字数を採点する', async ({ page }) => {
+  test.setTimeout(120_000);
+  const lesson = 'react-ch01-l11-compose';
+  const exercise = lesson + '-e01';
+  const root = 'content/react/chapters/react-ch01/lessons/' + lesson + '/exercises/' + exercise;
+  // 合成入力のpreview内だけで、React schedulerの次のタスクが採点要求より遅い順序を作る。
+  await page.addInitScript(() => {
+    if (window === window.top) return;
+    const preview: Window = window;
+    const schedule = preview.setTimeout.bind(preview);
+    preview.setTimeout = (callback: TimerHandler, delay?: number, ...args: unknown[]) =>
+      schedule(callback, (delay ?? 0) === 0 ? 120 : delay, ...args);
+  });
+  const slide = lesson + '-s01';
+  await page.goto(testServerUrl() + '#/courses/react/lessons/' + lesson + '/slides/' + slide);
+  await expectStoredViewedSlide(page, lesson, slide);
+  await page.goto(testServerUrl() + '#/courses/react/lessons/' + lesson + '/exercises/' + exercise);
+  const editor = page.getByRole('textbox', { name: 'components.tsx のコードエディター' });
+  const grade = page.getByRole('button', { name: '判定する', exact: true });
+  const fixedLength = await readFile(root + '/fixtures/fixed-length.tsx', 'utf8');
+  await editor.fill(fixedLength.replace('{3}', '{2}'));
+  await grade.click();
+  const result = page.getByRole('dialog', { name: '判定結果' });
+  await expect(result).toBeVisible({ timeout: 45_000 });
+  await expect(result).toContainText('初期の文字数');
+  await expect(result).toContainText('[desktop-1280] 2');
+  await result.getByRole('button', { name: '閉じる', exact: true }).click();
+  await editor.fill(await readFile(root + '/solution/components.tsx', 'utf8'));
+  await grade.click();
+  await expect(page.getByTestId('learning-completion')).toBeVisible({ timeout: 45_000 });
+});
