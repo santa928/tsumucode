@@ -2048,6 +2048,53 @@ describe('Learning routes', () => {
     expect(runtime.passFreshness.markDirty).toHaveBeenCalledTimes(dirtyCount);
   });
 
+  it.each(['owned', 'read-only', 'step'] as const)(
+    '編集権再確認中のファイル選択は復帰・譲渡・後続の手順選択を区別する (%s)',
+    async (outcome) => {
+      stubContentFetch();
+      stubEditingCapability(true);
+      stubAdapters();
+      const user = userEvent.setup();
+      renderRoute(
+        '/courses/html-css/lessons/lesson-guided-step-2/exercises/exercise-guided-step-2',
+      );
+      await findCodeWorkspace();
+      const tab = await screen.findByRole('tab', { name: 'styles.css' });
+      expect(tab).toHaveAttribute('aria-selected', 'false');
+      act(() => {
+        runtime.lease.setState({
+          status: 'yielding',
+          revalidating: true,
+          coordination: 'available',
+        });
+      });
+      const writes = runtime.lease.fencedWriteCalls.mock.calls.length;
+      await user.click(tab);
+      expect(tab).toHaveAttribute('aria-selected', 'false');
+      expect(runtime.lease.fencedWriteCalls).toHaveBeenCalledTimes(writes);
+      if (outcome === 'step') {
+        await user.click(screen.getByRole('button', { name: '手順 1：h1要素を追加する' }));
+      }
+      const status = outcome === 'read-only' ? 'read-only' : 'owned';
+      await act(async () => {
+        runtime.lease.setState({
+          status,
+          coordination: 'available',
+          ownerId: status === 'owned' ? 'tab-a' : 'other-tab',
+        });
+      });
+      if (outcome === 'step') {
+        expect(tab).toHaveAttribute('aria-selected', 'false');
+        expect(runtime.lease.fencedWriteCalls).toHaveBeenCalledTimes(writes);
+      } else if (status === 'owned') {
+        await waitFor(() => expect(tab).toHaveAttribute('aria-selected', 'true'));
+      } else {
+        expect(screen.getByRole('heading', { name: '別のタブで編集中です' })).toBeInTheDocument();
+        expect(runtime.lease.fencedWriteCalls).toHaveBeenCalledTimes(writes);
+      }
+    },
+  );
+
   it.each(['プレビューを更新', '判定する'] as const)(
     '再確認中の%sは最初のクリックを待機し、所有権確認後に一度だけ実行する',
     async (action) => {
