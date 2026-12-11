@@ -92,8 +92,10 @@ function fixture(t, changes) {
   const quality = path.join(root, 'quality');
   mkdirSync(src);
   mkdirSync(quality);
+  // The fixture owns its repositories. Compose's GIT_DIR selects the outer checkout.
+  const env = { PATH: '/usr/bin:/bin', HOME: root, GIT_CONFIG_NOSYSTEM: '1' };
   const git = (cwd, ...args) =>
-    execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim();
+    execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', env }).trim();
   const file = (name, content) => {
     mkdirSync(path.dirname(path.join(src, name)), { recursive: true });
     writeFileSync(path.join(src, name), content);
