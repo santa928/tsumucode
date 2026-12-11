@@ -4,7 +4,7 @@ import {
   recoverKnownPredeployParent,
   verifyKnownPredeployFailure,
 } from '../../../../scripts/release/v2/predeployFailure';
-import { evidence, prefix, repository } from './predeployFailureFixture';
+import { december, evidence, prefix, repository } from './predeployFailureFixture';
 
 it('accepts only the independently identified pre-deploy failure and both exact workflow originals', async () => {
   const row = await evidence();
@@ -104,4 +104,37 @@ it.each([
   if (kind === 'missing-api')
     Reflect.deleteProperty(row.responses, `${prefix}/actions/runs/42758114561`);
   await expect(verifyKnownPredeployFailure(repo, row.deployment, row.read)).rejects.toThrow();
+});
+
+it('recovers the December parent only with both originals and its verified successful status', async () => {
+  const row = await evidence(december);
+  expect((await recoverKnownPredeployParent(repository, row.deployment, row.read)).id).toBe(
+    7883955817,
+  );
+});
+it.each([
+  'timestamp',
+  'wrong-parent-status',
+  'missing-status',
+  'other-job',
+  'package-started',
+  'deploy-started',
+  'intervening',
+  'wrong-workflow',
+])('rejects December %s', async (kind) => {
+  const row = await evidence(december);
+  if (kind === 'timestamp') row.statuses[0]!.updated_at = '2026-12-11T15:20:19Z';
+  if (kind === 'wrong-parent-status')
+    row.responses[prefix + '/deployments/7883955817/statuses'] = [{ state: 'success' }];
+  if (kind === 'missing-status') row.statuses.pop();
+  if (kind === 'other-job') row.job.id++;
+  if (kind === 'package-started') row.job.steps[5]!.conclusion = 'cancelled';
+  if (kind === 'deploy-started') row.job.steps[6]!.conclusion = 'failure';
+  if (kind === 'intervening')
+    row.responses[prefix + '/deployments?environment=github-pages&per_page=2'] = [
+      row.deployment,
+      { ...row.deployment, id: 2 },
+    ];
+  if (kind === 'wrong-workflow') row.publish.content = row.pages.content;
+  await expect(recoverKnownPredeployParent(repository, row.deployment, row.read)).rejects.toThrow();
 });

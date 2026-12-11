@@ -11,7 +11,7 @@ import { hashBytes, hashValue, repositoryEnvironment } from './identity';
 import { MovementDeclarationSchema } from './movement';
 import { validateCapturedBaseline } from './parent';
 import { assertFixedPythonFirstAnchor } from './pythonFirstAnchorIdentity';
-import { PREDEPLOY_FAILURE_ID, recoverKnownPredeployParent } from './predeployFailure';
+import { isKnownPredeployFailure, recoverKnownPredeployParent } from './predeployFailure';
 
 const exec = promisify(execFile);
 const repository = 'santa928/tsumucode',
@@ -174,10 +174,9 @@ export async function verifyPythonFirstAnchor(candidateRoot: string) {
       .min(1)
       .parse(await readPublicJson(`${api}/deployments?environment=github-pages&per_page=1`));
     const latest = z.object({ id: z.number().int().positive() }).parse(deployments[0]);
-    const parent =
-      latest.id === PREDEPLOY_FAILURE_ID
-        ? await recoverKnownPredeployParent(repository, deployments[0], readPublicJson)
-        : deployments[0];
+    const parent = isKnownPredeployFailure(latest.id)
+      ? await recoverKnownPredeployParent(repository, deployments[0], readPublicJson)
+      : deployments[0];
     const deployment = z
       .object({ id: z.number().int().positive(), created_at: z.iso.datetime() })
       .parse(parent);

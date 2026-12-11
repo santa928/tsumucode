@@ -12,7 +12,7 @@ import { BuildIdentitySchema, CommitSchema } from './schema';
 import { buildInventory } from './inventory';
 import { hashBytes, hashValue, repositoryEnvironment } from './identity';
 import { AppRecordSchema, parseAppBinding } from './appRecord';
-import { PREDEPLOY_FAILURE_ID, recoverKnownPredeployParent } from './predeployFailure';
+import { isKnownPredeployFailure, recoverKnownPredeployParent } from './predeployFailure';
 
 const exec = promisify(execFile);
 export interface CaptureOptions {
@@ -132,8 +132,7 @@ export async function fetchBytes(url: string): Promise<Uint8Array> {
       while (!chunk.done) {
         const { value } = chunk;
         const nextSize = size + value.byteLength;
-        if (nextSize > limit)
-          throw new Error('Public baseline response exceeds its limit');
+        if (nextSize > limit) throw new Error('Public baseline response exceeds its limit');
         if (nextSize > buffer.byteLength) {
           const capacity = Math.min(limit, Math.max(nextSize, buffer.byteLength * 2, 1024));
           const expanded = new Uint8Array(capacity);
@@ -182,10 +181,9 @@ export async function captureBaseline(options: CaptureOptions) {
     .min(1)
     .parse(await readJson(api + '/deployments?environment=github-pages&per_page=1'));
   const latest = z.object({ id: z.number().int().positive() }).parse(deployments[0]);
-  const first =
-    latest.id === PREDEPLOY_FAILURE_ID
-      ? await recoverKnownPredeployParent(repository, deployments[0], readJson)
-      : deployments[0];
+  const first = isKnownPredeployFailure(latest.id)
+    ? await recoverKnownPredeployParent(repository, deployments[0], readJson)
+    : deployments[0];
   const firstId = z.object({ id: z.number().int().positive() }).parse(first).id;
   const statuses = z
     .array(z.unknown())
@@ -294,6 +292,17 @@ export async function captureBaseline(options: CaptureOptions) {
       publicFiles: publicContent.files,
       observedAt: new Date().toISOString(),
     };
+    if (latest.id === 8475102583) {
+      if (
+        proof.tagDigest !== '17ac99660fafd7337cb91102a45e6ae8168cc4154e3f13daedbb512b89e9b92a' ||
+        proof.publicContentDigest !==
+          '716936d9a70b52be7af4d724406fd3f11877806be9f8696d78ac6f6cd6541d73' ||
+        proof.publicFiles !== 479
+      )
+        throw new Error('Recovered live parent evidence differs');
+      // The public scan can take minutes. Reconfirm the pinned history after reading the bytes.
+      await recoverKnownPredeployParent(repository, deployments[0], readJson);
+    }
     const baseline = BaselineSchema.parse({
       deploymentId: actual.deploymentId,
       sourceCommit: original.binding.sourceCommit,
