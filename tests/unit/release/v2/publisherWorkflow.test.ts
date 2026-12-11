@@ -8,7 +8,12 @@ import { afterEach, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { releaseFixture } from './releaseFixture';
 import { hashArtifact, hashBytes, hashValue } from '../../../../scripts/release/v2/identity';
-import { evidence as failureEvidence, prefix as failurePrefix } from './predeployFailureFixture';
+import {
+  december,
+  november,
+  evidence as failureEvidence,
+  prefix as failurePrefix,
+} from './predeployFailureFixture';
 const exec = promisify(execFile),
   roots: string[] = [];
 afterEach(async () => {
@@ -32,7 +37,7 @@ async function workflow() {
     };
   };
 }
-async function setup(recovery = false) {
+async function setup(recovery = false, pin = november) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'fixed-publisher-'));
   roots.push(root);
   await mkdir(path.join(root, '.release-v2'));
@@ -47,13 +52,20 @@ async function setup(recovery = false) {
     bundle.candidate.repository = repository;
     bundle.candidate.recipe.basePath = '/tsumucode/';
     bundle.capturedBaseline.proof.repository = repository;
-    bundle.capturedBaseline.proof.deploymentId = '7593230441';
-    bundle.capturedBaseline.proof.workflowHeadCommit = 'eb2fe6f8e06409569f173efb2fe6275c46a535cf';
-    bundle.capturedBaseline.proof.runId = '42154759825';
-    bundle.capturedBaseline.baseline.deploymentId = '7593230441';
+    bundle.capturedBaseline.proof.deploymentId = String(pin.parentId);
+    bundle.capturedBaseline.proof.workflowHeadCommit = pin.parentSha;
+    bundle.capturedBaseline.proof.runId = pin.parentRun;
+    bundle.capturedBaseline.baseline.deploymentId = String(pin.parentId);
+    if (pin === december) {
+      bundle.capturedBaseline.proof.tagDigest =
+        '17ac99660fafd7337cb91102a45e6ae8168cc4154e3f13daedbb512b89e9b92a';
+      bundle.capturedBaseline.proof.publicContentDigest =
+        '716936d9a70b52be7af4d724406fd3f11877806be9f8696d78ac6f6cd6541d73';
+      bundle.capturedBaseline.proof.publicFiles = 479;
+    }
     bundle.capturedBaseline.baseline.sourceRecordDigest = hashValue(bundle.capturedBaseline.proof);
     bundle.snapshot.plan.parent = {
-      deploymentId: '7593230441',
+      deploymentId: String(pin.parentId),
       sourceRecordDigest: bundle.capturedBaseline.baseline.sourceRecordDigest,
     };
     bundle.candidate.planDigest = hashValue({
@@ -88,13 +100,13 @@ async function setup(recovery = false) {
     '/git/ref/heads/main': { object: { sha: bundle.candidate.recipe.sourceCommit } },
     '/deployments?environment=github-pages&per_page=1': [
       {
-        id: recovery ? 7593230441 : 501,
+        id: recovery ? pin.parentId : 501,
         sha: bundle.capturedBaseline.proof.workflowHeadCommit,
         ref: 'main',
         environment: 'github-pages',
       },
     ],
-    ['/deployments/' + (recovery ? '7593230441' : '501') + '/statuses']: [
+    ['/deployments/' + (recovery ? String(pin.parentId) : '501') + '/statuses']: [
       {
         state: 'success',
         environment_url: site,
@@ -102,7 +114,7 @@ async function setup(recovery = false) {
           'https://github.com/' +
           repository +
           '/actions/runs/' +
-          (recovery ? '42154759825' : '500') +
+          (recovery ? pin.parentRun : '500') +
           '/job/201',
       },
     ],
@@ -137,7 +149,7 @@ async function setup(recovery = false) {
     )!.run!;
     const body = source.slice(source.indexOf("<<'JS'\n") + 7, source.lastIndexOf('\nJS'));
     expect(body).not.toMatch(/from ['"](?!node:)|child_process|\bexec\(|\bspawn\(/u);
-    const mock = `const states=${JSON.stringify(states)}; globalThis.fetch=async(url,options)=>{if(options.headers.Authorization)throw Error('Unexpected authentication');const prefix='https://api.github.com/repos/'+${JSON.stringify(environment.GITHUB_REPOSITORY)};if(!url.startsWith(prefix)||!(url.slice(prefix.length) in states))throw Error('Unexpected real network request');const value=states[url.slice(prefix.length)];const response=Array.isArray(value)&&Array.isArray(value[0])?value.shift():value&&Array.isArray(value.__sequence)?value.__sequence.shift():value;return new Response(JSON.stringify(response),{status:200});};\n`;
+    const mock = `const states=${JSON.stringify(states)}; globalThis.fetch=async(url,options)=>{if(options.headers.Authorization)throw Error('Unexpected authentication');const prefix='https://api.github.com/repos/'+${JSON.stringify(environment.GITHUB_REPOSITORY)};if(!url.startsWith(prefix)||!(url.slice(prefix.length) in states))throw Error('Unexpected real network request');const value=states[url.slice(prefix.length)];const response=Array.isArray(value)&&Array.isArray(value[0])?value.shift():value&&Array.isArray(value.__sequence)?value.__sequence.shift():value;return new Response(JSON.stringify(response),{status:response?.__httpStatus??200});};\n`;
     const file = path.join(root, 'fixed-workflow.mjs');
     await writeFile(file, mock + body);
     return exec(process.execPath, [file], { cwd: root, env: environment, timeout: 10000 });
@@ -229,9 +241,9 @@ async function ownEnvironment() {
   return { ...row, self, status, parent };
 }
 
-async function recoveryEnvironment() {
-  const row = await setup(true);
-  const evidence = await failureEvidence();
+async function recoveryEnvironment(pin = november) {
+  const row = await setup(true, pin);
+  const evidence = await failureEvidence(pin);
   for (const [url, value] of Object.entries(evidence.responses))
     row.states[url.slice(failurePrefix.length)] = value;
   const parent = (
@@ -363,4 +375,32 @@ it.each([
   else if (kind === 'missing-parent') row.setDeployments([row.self]);
   else row.setDeployments([row.self, row.parent]);
   await expect(row.run()).rejects.toThrow();
+});
+
+it('accepts the independently pinned December case inside the protected publisher', async () => {
+  const row = await recoveryEnvironment(december);
+  await expect(row.run()).resolves.toBeDefined();
+});
+it.each(['timestamp', 'deployment-race', 'parent-status', 'wrong-bytes', 'package-ran'])(
+  'rejects December %s inside the protected publisher',
+  async (kind) => {
+    const row = await recoveryEnvironment(december);
+    if (kind === 'timestamp')
+      row.evidence.statuses[2]!.created_at = row.evidence.statuses[0]!.created_at;
+    if (kind === 'deployment-race')
+      row.states['/deployments?environment=github-pages&per_page=3'] = [
+        [row.self, row.evidence.deployment, row.parent],
+        [{ id: 900 }, row.self, row.evidence.deployment],
+      ];
+    if (kind === 'parent-status')
+      row.states['/deployments/7883955817/statuses'] = [{ state: 'success', id: 1 }];
+    if (kind === 'wrong-bytes') row.evidence.pages.content = row.evidence.publish.content;
+    if (kind === 'package-ran') row.evidence.job.steps[5]!.conclusion = 'success';
+    await expect(row.run()).rejects.toThrow();
+  },
+);
+it('reports the HTTP status and fixed endpoint label on ref read failure', async () => {
+  const row = await setup();
+  row.states['/git/ref/heads/main'] = { __httpStatus: 503 };
+  await expect(row.run()).rejects.toThrow('Publication main ref unavailable (HTTP 503)');
 });

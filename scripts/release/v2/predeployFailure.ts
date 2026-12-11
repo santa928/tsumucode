@@ -1,15 +1,47 @@
 import { z } from 'zod';
 import { hashBytes } from './identity';
 
-export const PREDEPLOY_FAILURE_ID = 7675216444;
-export const PREDEPLOY_PARENT_ID = 7593230441;
-export const PREDEPLOY_PARENT_SHA = 'eb2fe6f8e06409569f173efb2fe6275c46a535cf';
-const source = '9d00cd6dfd12f096c87d486175acdcd6d9795c67';
-const run = 42758114561;
-const job = 129670621435;
+const incidents = [
+  {
+    id: 7675216444,
+    source: '9d00cd6dfd12f096c87d486175acdcd6d9795c67',
+    run: 42758114561,
+    job: 129670621435,
+    parentId: 7593230441,
+    parentSha: 'eb2fe6f8e06409569f173efb2fe6275c46a535cf',
+    statusIds: [21828353186, 21828345728, 21828344399, 21828344164, 21828342972],
+    pagesHash: 'e26a0e10dab9c29325a372569809691feb3084c39c7d1892ef39d15d12b4aa00',
+    publisherHash: 'b0e7d952930b3ca64dd4677140bd98f96b5b5d71333d9c60b690b52abf207365',
+  },
+  {
+    id: 8475102583,
+    source: '25ee91791d77a715520fcd38890a80801bb6b31e',
+    run: 48793239354,
+    job: 150078720373,
+    parentId: 7883955817,
+    parentSha: '820f572c29d6477b722394c29349d57611931855',
+    statusIds: [24572253621, 24572238169, 24572233647, 24572233487, 24572231504],
+    statusTimes: [
+      '2026-12-11T15:20:20Z',
+      '2026-12-11T15:20:12Z',
+      '2026-12-11T15:20:09Z',
+      '2026-12-11T15:20:09Z',
+      '2026-12-11T15:20:08Z',
+    ],
+    pagesHash: 'ce9df1bce065087a9cadbf463ba4f2f651bd0e7507fce5b3079486be3bd93389',
+    publisherHash: '90e6e3fee6aee173b437270a3fe8e4318c276c36a0bad77216b2d62168dd74a6',
+  },
+] as const;
 const repositoryName = 'santa928/tsumucode';
-const jobUrl =
-  'https://github.com/' + repositoryName + '/actions/runs/' + String(run) + '/job/' + String(job);
+export function isKnownPredeployFailure(id: number): boolean {
+  return incidents.some((incident) => incident.id === id);
+}
+function incidentFor(deployment: unknown) {
+  const { id } = z.object({ id: z.number().int() }).parse(deployment);
+  const incident = incidents.find((incident) => incident.id === id);
+  if (!incident) throw new Error('Unknown pre-deploy failure');
+  return incident;
+}
 const expectedSteps = [
   ['Set up job', 'success'],
   ['Download exact same-run public bytes', 'success'],
@@ -20,20 +52,19 @@ const expectedSteps = [
   ['Deploy the same verified files', 'skipped'],
   ['Complete job', 'success'],
 ] as const;
-const workflowHashes = [
-  ['pages.yml', 'e26a0e10dab9c29325a372569809691feb3084c39c7d1892ef39d15d12b4aa00'],
-  ['release-v2-publish.yml', 'b0e7d952930b3ca64dd4677140bd98f96b5b5d71333d9c60b690b52abf207365'],
-] as const;
-
-/** 配信処理に到達しなかった既知の1件だけを、GitHub原本から再確認する。 */
+/** Only the pinned incidents whose Pages packaging and deployment never ran. */
 export async function verifyKnownPredeployFailure(
   repository: string,
   deployment: unknown,
   read: (url: string) => Promise<unknown>,
 ): Promise<void> {
   if (repository !== repositoryName) throw new Error('Unexpected pre-deploy repository');
+  const incident = incidentFor(deployment);
+  const { id, source, run, job } = incident;
+  const jobUrl =
+    'https://github.com/' + repository + '/actions/runs/' + String(run) + '/job/' + String(job);
   z.object({
-    id: z.literal(PREDEPLOY_FAILURE_ID),
+    id: z.literal(id),
     sha: z.literal(source),
     ref: z.literal('main'),
     environment: z.literal('github-pages'),
@@ -46,23 +77,21 @@ export async function verifyKnownPredeployFailure(
         state: z.string(),
         log_url: z.literal(jobUrl),
         environment_url: z.literal(''),
+        created_at: z.string().optional(),
+        updated_at: z.string().optional(),
       }),
     )
     .length(5)
-    .parse(
-      await read(api + '/deployments/' + String(PREDEPLOY_FAILURE_ID) + '/statuses?per_page=100'),
-    );
-  const expectedStatuses = [
-    [21828353186, 'failure'],
-    [21828345728, 'in_progress'],
-    [21828344399, 'queued'],
-    [21828344164, 'queued'],
-    [21828342972, 'waiting'],
-  ] as const;
+    .parse(await read(api + '/deployments/' + String(id) + '/statuses?per_page=100'));
+  const expectedStates = ['failure', 'in_progress', 'queued', 'queued', 'waiting'];
   if (
     statuses.some(
       (status, index) =>
-        status.id !== expectedStatuses[index]![0] || status.state !== expectedStatuses[index]![1],
+        status.id !== incident.statusIds[index] ||
+        status.state !== expectedStates[index] ||
+        ('statusTimes' in incident &&
+          (status.created_at !== incident.statusTimes[index] ||
+            status.updated_at !== incident.statusTimes[index])),
     )
   )
     throw new Error('Pre-deploy status history differs');
@@ -109,7 +138,10 @@ export async function verifyKnownPredeployFailure(
     )
   )
     throw new Error('Pre-deploy job steps differ');
-  for (const [file, digest] of workflowHashes) {
+  for (const [file, digest] of [
+    ['pages.yml', incident.pagesHash],
+    ['release-v2-publish.yml', incident.publisherHash],
+  ] as const) {
     const original = z
       .object({ encoding: z.literal('base64'), content: z.string().max(100000) })
       .parse(await read(api + '/contents/.github/workflows/' + file + '?ref=' + source));
@@ -127,11 +159,13 @@ export async function recoverKnownPredeployParent(
   read: (url: string) => Promise<unknown>,
 ) {
   await verifyKnownPredeployFailure(repository, deployment, read);
+  const incident = incidentFor(deployment);
   const pair = z
     .array(
       z.object({
         id: z.number().int().positive(),
         sha: z.string(),
+        created_at: z.iso.datetime().optional(),
         ref: z.string(),
         environment: z.string(),
       }),
@@ -145,19 +179,38 @@ export async function recoverKnownPredeployParent(
       ),
     );
   if (
-    pair[0]!.id !== PREDEPLOY_FAILURE_ID ||
-    pair[0]!.sha !== source ||
+    pair[0]!.id !== incident.id ||
+    pair[0]!.sha !== incident.source ||
     pair[0]!.ref !== 'main' ||
     pair[0]!.environment !== 'github-pages'
   )
     throw new Error('Pre-deploy failure is no longer latest');
   const parent = pair[1]!;
   if (
-    parent.id !== PREDEPLOY_PARENT_ID ||
-    parent.sha !== PREDEPLOY_PARENT_SHA ||
+    parent.id !== incident.parentId ||
+    parent.sha !== incident.parentSha ||
     parent.ref !== 'main' ||
     parent.environment !== 'github-pages'
   )
     throw new Error('Pre-deploy parent differs');
+  if (incident.id === 8475102583) {
+    const statuses = z
+      .array(z.unknown())
+      .min(1)
+      .parse(
+        await read(
+          'https://api.github.com/repos/' + repository + '/deployments/7883955817/statuses',
+        ),
+      );
+    z.object({
+      id: z.literal(22524515747),
+      state: z.literal('success'),
+      created_at: z.literal('2026-11-18T13:00:52Z'),
+      log_url: z.literal(
+        'https://github.com/santa928/tsumucode/actions/runs/44287505917/job/134819093526',
+      ),
+      environment_url: z.literal('https://santa928.github.io/tsumucode/'),
+    }).parse(statuses[0]);
+  }
   return parent;
 }
