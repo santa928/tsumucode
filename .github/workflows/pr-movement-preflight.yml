@@ -1,0 +1,65 @@
+name: React movement PR preflight
+on:
+  workflow_dispatch:
+    inputs:
+      pull_request:
+        description: Open pull request number in santa928/tsumucode targeting main
+        required: true
+        type: string
+      head_sha:
+        description: Full candidate commit SHA
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  admit:
+    if: >-
+      github.repository == 'santa928/tsumucode' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' &&
+      github.workflow_ref == 'santa928/tsumucode/.github/workflows/pr-movement-preflight.yml@refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      PR_NUMBER: ${{ inputs.pull_request }}
+      HEAD_SHA: ${{ inputs.head_sha }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Match the open PR and current default branch
+        run: bash scripts/preflight/run.sh admit
+
+  history:
+    needs: admit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    env:
+      PR_NUMBER: ${{ inputs.pull_request }}
+      HEAD_SHA: ${{ inputs.head_sha }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Export the fixed reader on a fresh runner
+        run: bash scripts/preflight/run.sh reader
+      - name: Read four pinned same-repository Actions artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/preflight/run.sh download
+      - name: Bind the public PR and capture the production parent
+        run: bash scripts/preflight/run.sh prepare
+      - name: Verify movement and content in isolation
+        run: bash scripts/preflight/run.sh verify
+      - name: Remove private scratch
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/react-movement-preflight"
