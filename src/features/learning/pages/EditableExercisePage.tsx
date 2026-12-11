@@ -301,6 +301,7 @@ function EditableSession({
   const mountedRef = useRef(true);
   const operationGenerationRef = useRef(0);
   const operationAbortRef = useRef<AbortController | undefined>(undefined);
+  const pendingFileSelection = useRef<AbortController | undefined>(undefined);
   const resetInFlightRef = useRef(false);
   const previewFrameRef = useRef<HTMLIFrameElement | undefined>(undefined);
   const hintTriggerRef = useRef<HTMLButtonElement>(null);
@@ -533,6 +534,7 @@ function EditableSession({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      pendingFileSelection.current?.abort();
       operationGenerationRef.current += 1;
       operationAbortRef.current?.abort();
     };
@@ -551,6 +553,7 @@ function EditableSession({
 
   /** 画面操作の世代を進め、古いPromise callbackを後続操作から分離する。 */
   const beginOperation = useCallback((): number => {
+    pendingFileSelection.current?.abort();
     // 同じSourceの取得中runはqueue内で続くため、画面操作の予約だけでは進捗を消さない。
     operationAbortRef.current?.abort();
     operationAbortRef.current = new AbortController();
@@ -868,12 +871,28 @@ function EditableSession({
     setDrawerMode('hint');
   };
 
+  const selectFile = (path: string): void => {
+    pendingFileSelection.current?.abort();
+    if (resetInFlightRef.current) return;
+    if (lease.isWritable()) {
+      controller.selectFile(path);
+      return;
+    }
+    // プレビューから戻る最初のクリックは、自タブの編集権再確認と重なることがある。
+    const request = new AbortController();
+    pendingFileSelection.current = request;
+    void lease.waitUntilWritable(request.signal).then((writable) => {
+      if (writable && !request.signal.aborted && lease.isWritable()) controller.selectFile(path);
+      if (pendingFileSelection.current === request) pendingFileSelection.current = undefined;
+    });
+  };
+
   /** Structured Stepと対象Fileを同じ操作で現在地へ揃える。 */
   const selectStep = (stepId: string): void => {
-    if (!lease.isWritable()) return;
     const step = exercise.steps.find(({ id }) => id === stepId);
     if (step === undefined) return;
-    controller.selectStep(step.id);
+    pendingFileSelection.current?.abort();
+    if (lease.isWritable()) controller.selectStep(step.id);
   };
 
   const briefFirstCapstone = course.id === 'html-css' && lesson.kind === 'capstone';
@@ -1248,10 +1267,7 @@ function EditableSession({
                   if (!lease.isWritable() || resetInFlightRef.current) return;
                   controller.setCursor(path, cursor);
                 }}
-                onSelectedFileChange={(path) => {
-                  if (!lease.isWritable() || resetInFlightRef.current) return;
-                  controller.selectFile(path);
-                }}
+                onSelectedFileChange={selectFile}
               />
             </Suspense>
           </div>

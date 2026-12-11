@@ -16,13 +16,17 @@ import {
   type ManifestDiagnostic,
 } from './manifestDiagnostic';
 const snapshotFile = '.release-v2/preparation.json';
-async function writeFiles(page: Page, exercise: AuthoringExercise, solution: boolean) {
-  const merged = new Map(
-    [...exercise.files, ...(solution ? exercise.solutionFiles : [])].map((file) => [
-      file.path,
-      file,
-    ]),
-  );
+const composeNegativeFixtures = new Map([
+  ['react-ch01-l06-compose-e01', 'stale-input'],
+  ['react-ch01-l11-compose-e01', 'missing-cleanup'],
+]);
+
+async function writeFiles(
+  page: Page,
+  exercise: AuthoringExercise,
+  replacements: AuthoringExercise['solutionFiles'],
+) {
+  const merged = new Map([...exercise.files, ...replacements].map((file) => [file.path, file]));
   for (const file of merged.values()) {
     const original = exercise.files.find((row) => row.path === file.path);
     if (!original) throw Error('Missing UI file creation capability: ' + file.path);
@@ -81,6 +85,21 @@ async function browserGrade(
     if (await input.isVisible())
       await input.fill((pythonFixedFixtures(profile)[0]?.inputLines ?? []).join('\n'));
   }
+  const fixtureId =
+    !pass && courseId === 'react' ? composeNegativeFixtures.get(exercise.id) : undefined;
+  if (fixtureId !== undefined) {
+    const fixture = exercise.fixtures.find((item) => item.id === fixtureId);
+    if (fixture?.expectedStatus !== 'incomplete')
+      throw Error('Missing incomplete fixture: ' + fixtureId);
+    const grade = page.getByRole('button', { name: '判定する', exact: true });
+    await grade.click();
+    await expect(
+      page.getByRole('status').filter({ hasText: '手順1から始めましょう' }),
+    ).toContainText('まだ実行・採点していません');
+    await expect(grade).toBeEnabled();
+    expect(await history()).toHaveLength(before);
+    await writeFiles(page, exercise, fixture.files);
+  }
   diagnostic.step('click', round);
   await page.getByRole('button', { name: '判定する', exact: true }).click();
   diagnostic.step('history', round);
@@ -94,6 +113,7 @@ async function browserGrade(
     { timeout: 45000 },
   );
   if (pass) await actual.toBe('pass');
+  else if (fixtureId !== undefined) await actual.toBe('incomplete');
   else await actual.toMatch(/^(?:incomplete|code-error)$/u);
   diagnostic.step('feedback', round);
   // 履歴保存の後に進捗保存と画面遷移が続くため、可視の結果まで待つ。
@@ -197,19 +217,19 @@ export function declareManifestLearning(native: boolean) {
               };
               await open();
               diagnostic.step('writing-starter', round);
-              await writeFiles(page, exercise, false);
+              await writeFiles(page, exercise, []);
               await grade(false);
               await open();
               diagnostic.step('writing-solution', round);
-              await writeFiles(page, exercise, true);
+              await writeFiles(page, exercise, exercise.solutionFiles);
               await grade(true);
               await open();
               diagnostic.step('writing-starter', round);
-              await writeFiles(page, exercise, false);
+              await writeFiles(page, exercise, []);
               await grade(false);
               await open();
               diagnostic.step('writing-solution', round);
-              await writeFiles(page, exercise, true);
+              await writeFiles(page, exercise, exercise.solutionFiles);
               await grade(true);
               // 合格すると完了画面へ進む。保存した演習へ戻ってからreloadを検証する。
               await open();
