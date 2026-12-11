@@ -1,0 +1,56 @@
+name: Observe CPython exit pair at 25ee9179
+on:
+  pull_request:
+    types: [opened, synchronize]
+    branches: [main]
+    paths: [.github/workflows/observe-25ee-python-exit.yml, diagnostics/python-exit-pair.mjs]
+permissions:
+  contents: read
+jobs:
+  pair:
+    if: >-
+      github.repository == 'santa928/tsumucode' &&
+      github.event.pull_request.draft == true &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'diagnostics/25ee-cpython-pair' &&
+      github.event.pull_request.base.sha == '25ee91791d77a715520fcd38890a80801bb6b31e'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SOURCE: 25ee91791d77a715520fcd38890a80801bb6b31e
+      TSUMUCODE_LOCAL_OWNER: tsumu-python-pair
+      TSUMUCODE_LOCAL_SOCKET: /var/run/docker.sock
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify the diagnostic and pin the candidate
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git show -s --format=%P HEAD)" = "$SOURCE"
+          test "$(git diff --name-status "$SOURCE" HEAD)" = $'A\t.github/workflows/observe-25ee-python-exit.yml\nA\tdiagnostics/python-exit-pair.mjs'
+          test "$(git ls-tree HEAD -- diagnostics/python-exit-pair.mjs)" = $'100644 blob fee65dfa93a5a7c662103ee33c01865b6c2b0002\tdiagnostics/python-exit-pair.mjs'
+          git show HEAD:diagnostics/python-exit-pair.mjs > "$RUNNER_TEMP/pair.mjs"
+          git checkout --detach "$SOURCE"
+          test "$(git rev-parse 'HEAD^{tree}')" = '45de12e568f33a797c4d807a8f997b2ad3670b11'
+          test -z "$(git status --porcelain)"
+      - name: Build the candidate controller and prepare fixed learner images
+        run: |
+          set -euo pipefail
+          docker pull 'node:24.18.0-bookworm-slim@sha256:cb4e8f7c443347358b7875e717c29e27bf9befc8f5a26cf18af3c3dec80e58c5' > /dev/null
+          docker pull 'python:3.14.2-slim-bookworm@sha256:e87711ef5c86aaeaa7031718a69db79d334d94c545c709583f651b8185870941' > /dev/null
+          ./scripts/docker-compose.sh -p "$TSUMUCODE_LOCAL_OWNER" -f compose.learning.yaml build controller > "$RUNNER_TEMP/controller-build.log" 2>&1
+      - name: Observe three fixed pairs on one runner
+        run: |
+          set -euo pipefail
+          stack=(./scripts/docker-compose.sh -p "$TSUMUCODE_LOCAL_OWNER" -f compose.learning.yaml -f compose.learning.ci-diagnostic.yaml)
+          trap '"${stack[@]}" down --volumes > /dev/null 2>&1' EXIT
+          "${stack[@]}" up --no-build --no-deps -d controller > /dev/null 2>&1
+          id=$("${stack[@]}" ps -q controller)
+          test -n "$id"
+          docker exec -i "$id" node --input-type=module < "$RUNNER_TEMP/pair.mjs"
