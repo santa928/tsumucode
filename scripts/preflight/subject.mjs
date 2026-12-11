@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 const repository = 'santa928/tsumucode';
 const verifier = '1ebe69f84df3a3992da8eda104498f15b15f53d9';
 const mainRef = 'refs/heads/main';
+const selectionTest = 'tests/unit/release/v2/movementBindingSelection.test.ts';
 const movement = new Map([
   ['docs/quality/movement-v2.json', 4 * 1024 * 1024],
   ['docs/quality/movement-react-baseline-proof-v2.json', 64 * 1024],
@@ -180,6 +181,13 @@ export function projectReviewedTree(subject, clone, qualityCopy, reviewedCommit)
     );
   }
   git(['merge-base', '--is-ancestor', reviewedCommit, headSha]);
+  // It is never projected or executed. Bind even an unchanged/reverted candidate to main.
+  const trustedTest = text(['ls-tree', baseSha, '--', selectionTest]);
+  requireMatch(
+    /^100644 blob [0-9a-f]{40}\t/.test(trustedTest) &&
+      text(['ls-tree', headSha, '--', selectionTest]) === trustedTest,
+    'Movement selection test differs from trusted main',
+  );
   const diff = git([
     'diff-tree',
     '-r',
@@ -198,9 +206,16 @@ export function projectReviewedTree(subject, clone, qualityCopy, reviewedCommit)
   requireMatch(records.pop() === '' && records.length % 2 === 0, 'Invalid Git tree delta');
   const files = [];
   for (let i = 0; i < records.length; i += 2) {
+    const filename = records[i + 1];
+    if (filename === selectionTest) {
+      requireMatch(
+        /^:100644 100644 [0-9a-f]{40} [0-9a-f]{40} M$/.test(records[i]),
+        'Unexpected movement selection test change',
+      );
+      continue;
+    }
     const entry = /^:000000 100644 0{40} ([0-9a-f]{40}) A$/.exec(records[i]);
     requireMatch(entry !== null, 'Only new ordinary files may differ from the reviewed verifier');
-    const filename = records[i + 1];
     const oid = entry[1];
     const limit = movement.get(filename);
     if (limit === undefined) {
