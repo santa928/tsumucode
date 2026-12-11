@@ -1,6 +1,7 @@
 // @vitest-environment node
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
 import { execFile } from 'node:child_process';
+import { lstatSync } from 'node:fs';
 import {
   chmod,
   lstat,
@@ -21,7 +22,12 @@ import {
 } from '../../../../scripts/release/v2/movement';
 import { readMovementBaselineProofs } from '../../../../scripts/release/v2/movementBaseline';
 import { assertRetiredMovementFiles } from '../../../../scripts/release/v2/retiredMovementFiles';
-import { hashArtifact, hashBytes, hashValue } from '../../../../scripts/release/v2/identity';
+import {
+  hashArtifact,
+  hashBytes,
+  hashValue,
+  repositoryEnvironment,
+} from '../../../../scripts/release/v2/identity';
 import { compileContent } from '../../../../scripts/content/compile';
 import { buildInventory } from '../../../../scripts/release/v2/inventory';
 import { readMountInfoBounded, validatedReadonlyGitObjects } from './readonlyGitObjects.mjs';
@@ -32,6 +38,14 @@ const eb2 = 'eb2fe6f8e06409569f173efb2fe6275c46a535cf';
 const roots: string[] = [];
 const controlledGitEnvironment = (key: string) =>
   key.startsWith('GIT_') || ['HOME', 'PATH', 'LC_ALL', 'XDG_CONFIG_HOME'].includes(key);
+let checkedOutCommit: string;
+beforeAll(async () => {
+  // Read the real checkout before the per-test Git fixtures isolate their selectors.
+  const { stdout } = await exec('git', ['rev-parse', '--verify', 'HEAD^{commit}'], {
+    env: await repositoryEnvironment(process.cwd()),
+  });
+  checkedOutCommit = stdout.trim();
+});
 let savedGitEnvironment: [string, string | undefined][] = [];
 beforeEach(async () => {
   savedGitEnvironment = Object.entries(process.env).filter(([key]) =>
@@ -147,19 +161,67 @@ async function declarationRoot() {
   return { root, declaration };
 }
 
+const retiredSource = '820f572c29d6477b722394c29349d57611931855';
+const reactContent = 'fbabc62216e397f4b47ce438c7ab15be0ecd6993';
+const activeDeclaration = 'docs/quality/movement-v2.json';
+const priorOverride = 'docs/quality/movement-eb2-v2.json';
+
+async function retirementCheckout() {
+  const root = await temporaryRoot();
+  const git = gitAt(root);
+  const objects = await sourceObjects(root);
+  await git('init', '-b', 'main');
+  await writeFile(path.join(root, '.git/objects/info/alternates'), objects + '\n');
+  await git('update-ref', 'HEAD', retiredSource);
+  await git('checkout', retiredSource, '--', 'docs/quality');
+  return { root, git };
+}
+
 it('preserves the retired declaration bytes without selecting either historical fallback', async () => {
-  const history = 'docs/quality/movement-history';
-  for (const [file, digest] of [
-    ['movement-eb2-v2.json', 'f128cace0b4ab2a0e57a518daf7fe8d0f5fdd3a98a6b2128cbf77f41583df1b8'],
-    ['movement-v2.json', '539ed1c598d02661275500e7fa222d4649e44c1a13e8b606924cb9ee6e8f55d3'],
-  ] as const) {
-    expect(hashBytes(await readFile(path.join(history, file)))).toBe(digest);
-    await expect(readFile(path.join('docs/quality', file))).rejects.toMatchObject({
-      code: 'ENOENT',
-    });
+  const { root } = await retirementCheckout();
+  for (const file of [activeDeclaration, priorOverride]) {
+    await expect(readFile(path.join(root, file))).rejects.toMatchObject({ code: 'ENOENT' });
   }
+  for (const file of [activeDeclaration, priorOverride]) {
+    const archived = path.join('docs/quality/movement-history', path.basename(file));
+    expect(await readFile(archived)).toEqual(await readFile(path.join(root, archived)));
+  }
+  // Both the actual published snapshot and today's history must retain the three fixed digests.
+  await expect(assertRetiredMovementFiles(root)).resolves.toBeUndefined();
   await expect(assertRetiredMovementFiles(process.cwd())).resolves.toBeUndefined();
-  await expect(readMovementDeclaration(process.cwd())).resolves.toBeUndefined();
+  await expect(readMovementDeclaration(root)).resolves.toBeUndefined();
+});
+
+it('requires the reviewed active React declaration with the revised curriculum and never falls back to history', async () => {
+  await expect(readFile(priorOverride)).rejects.toMatchObject({ code: 'ENOENT' });
+  const composeLesson =
+    'content/react/chapters/react-ch01/lessons/react-ch01-l11-compose/lesson.yaml';
+  if (!lstatSync(composeLesson, { throwIfNoEntry: false })) {
+    await expect(readFile(activeDeclaration)).rejects.toMatchObject({ code: 'ENOENT' });
+    return;
+  }
+  const bytes = await readFile(activeDeclaration);
+  const { root, git } = await retirementCheckout();
+  await git('update-ref', 'HEAD', checkedOutCommit);
+  const file = path.join(root, activeDeclaration);
+  await writeFile(file, bytes);
+  const selected = await readMovementDeclaration(root);
+  expect(selected).toMatchObject({
+    body: { stage: 'react-after-python', candidateContentCommit: reactContent },
+    bodyDigest: '21c9ec8c5e39085d14f27088257bc9cc96eb3d07341da3e69e08c4915fae37fc',
+    declarationDigest: 'bc4d31b41bfaf8449cd49450a3c63e1c98b962b3d2e5c1cd3035172ff3d30f7b',
+  });
+  expect(hashValue(selected?.body)).toBe(selected?.bodyDigest);
+  const previous = await readFile(
+    path.join(root, 'docs/quality/movement-history/movement-v2.json'),
+  );
+  await writeFile(file, previous);
+  await expect(readMovementDeclaration(root)).rejects.toThrow();
+  await rm(file);
+  await expect(readMovementDeclaration(root)).resolves.toBeUndefined();
+  await writeFile(file, '{invalid');
+  await expect(readMovementDeclaration(root)).rejects.toThrow();
+  await expect(assertRetiredMovementFiles(root)).resolves.toBeUndefined();
 });
 
 it('fails closed when the retirement record and both historical declarations are absent', async () => {

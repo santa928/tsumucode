@@ -1,7 +1,15 @@
 // @vitest-environment node
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, symlinkSync, writeFileSync, rmSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+  rmSync,
+} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'vitest';
@@ -12,6 +20,7 @@ const headSha = 'a'.repeat(40);
 const baseSha = 'b'.repeat(40);
 const headRef = 'work/candidate';
 const subject = { number: 302, headSha, baseSha, headRef };
+const selectionTest = 'tests/unit/release/v2/movementBindingSelection.test.ts';
 const declaration = 'docs/quality/movement-v2.json';
 const proof = 'docs/quality/movement-react-baseline-proof-v2.json';
 
@@ -117,7 +126,9 @@ function fixture(t, changes) {
   };
   git(src, 'init', '-q', '-b', 'main');
   file('entry.js', 'original');
+  file(selectionTest, 'previous test');
   const verifier = commit();
+  file(selectionTest, 'main-reviewed test');
   file('scripts/preflight/subject.mjs', 'trusted');
   const main = commit();
   git(src, 'switch', '-qc', headRef);
@@ -135,6 +146,7 @@ test('detaches the empty checkout and copies only the two data blobs, preserving
     file(proof, '[]\n');
   });
   projectReviewedTree(f.args, f.clone, f.quality, f.verifier);
+  assert.throws(() => readFileSync(path.join(f.quality, path.basename(selectionTest))));
   assert.equal(f.git(f.clone, 'rev-parse', 'HEAD'), f.args.headSha);
   assert.throws(() => f.git(f.clone, 'symbolic-ref', '-q', 'HEAD'));
   assert.throws(() => readFileSync(path.join(f.clone, 'entry.js')));
@@ -152,6 +164,11 @@ test('allows missing movement and proof-only subjects for downstream evaluation'
 test('rejects modified code, untrusted tooling bytes, symlinks, oversized proof and ref drift', (t) => {
   for (const op of [
     ({ file }) => file('entry.js', 'changed'),
+    ({ file }) => file(selectionTest, 'unreviewed test'),
+    ({ file }) => file(selectionTest, 'previous test'),
+    ({ src }) => chmodSync(path.join(src, selectionTest), 0o755),
+    ({ src }) => rmSync(path.join(src, selectionTest)),
+    ({ file }) => file(selectionTest + '.other', 'main-reviewed test'),
     ({ file }) => file('scripts/preflight/subject.mjs', 'changed'),
     ({ file, src }) => {
       file(declaration, '{}');
