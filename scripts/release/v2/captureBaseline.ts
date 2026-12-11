@@ -295,9 +295,11 @@ export async function captureBaseline(options: CaptureOptions) {
     if (latest.id === 8475102583) {
       if (
         proof.tagDigest !== '17ac99660fafd7337cb91102a45e6ae8168cc4154e3f13daedbb512b89e9b92a' ||
-        proof.publicContentDigest !== '716936d9a70b52be7af4d724406fd3f11877806be9f8696d78ac6f6cd6541d73' ||
+        proof.publicContentDigest !==
+          '716936d9a70b52be7af4d724406fd3f11877806be9f8696d78ac6f6cd6541d73' ||
         proof.publicFiles !== 479
-      ) throw new Error('Recovered live parent evidence differs');
+      )
+        throw new Error('Recovered live parent evidence differs');
       // The public scan can take minutes. Reconfirm the pinned history after reading the bytes.
       await recoverKnownPredeployParent(repository, deployments[0], readJson);
     }

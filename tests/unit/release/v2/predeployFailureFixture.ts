@@ -41,7 +41,12 @@ async function original(file: string, source: string) {
 export async function evidence(pin = november) {
   const { source } = pin;
   const logUrl =
-    'https://github.com/' + repository + '/actions/runs/' + String(pin.run) + '/job/' + String(pin.job);
+    'https://github.com/' +
+    repository +
+    '/actions/runs/' +
+    String(pin.run) +
+    '/job/' +
+    String(pin.job);
   const deployment = { id: pin.id, sha: source, ref: 'main', environment: 'github-pages' };
   const names = [
     'Set up job',
