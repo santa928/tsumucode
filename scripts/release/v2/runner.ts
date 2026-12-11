@@ -1,3 +1,4 @@
+import { expandRecordedPredecessor } from './recordedHistoryFile';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { lstat, mkdir, readFile, readdir } from 'node:fs/promises';
@@ -72,8 +73,16 @@ export function validateExecutionBundle(input: unknown) {
   return bundle;
 }
 export async function loadExecutionBundle(root: string) {
+  const snapshot = SnapshotSchema.parse(
+    await readJson(path.join(root, '.release-v2/preparation.json')),
+  );
   const bundle = validateExecutionBundle({
-    snapshot: await readJson(path.join(root, '.release-v2/preparation.json')),
+    snapshot: snapshot.movementInputs
+      ? {
+          ...snapshot,
+          movementInputs: await expandRecordedPredecessor(root, snapshot.movementInputs),
+        }
+      : snapshot,
     executionPlan: await readJson(path.join(root, '.release-v2/execution-plan.json')),
     candidate: await readJson(path.join(root, '.release-v2/candidate.json')),
     capturedBaseline: await readJson(path.join(root, '.release-v2/baseline.json')),

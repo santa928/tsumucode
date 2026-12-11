@@ -1,0 +1,77 @@
+{
+  "body": {
+    "schemaVersion": 1,
+    "migrationId": "python-functions-and-react-project-movement-v1",
+    "stage": "react-after-python",
+    "predecessorDigest": "2917ac459041495e8c5f1baef411864b6db142b3da8de7cd7cff2a6503f294e5",
+    "baseline": {
+      "deploymentId": "7883955817",
+      "sourceCommit": "820f572c29d6477b722394c29349d57611931855",
+      "sourceRecordDigest": "8101f16d9286baecf6a3407fc3e39657209b2f22a9ccbe5f535b575d68afda70",
+      "inventoryDigest": "c61ebbdf36d513a03aba29e9783c86bf9709370d64d259703ac173beb9847524"
+    },
+    "candidateContentCommit": "fbabc62216e397f4b47ce438c7ab15be0ecd6993",
+    "candidateInventoryDigest": "91a568424720784b2a1e7960eb9e6f41752e390ad5eacddb3a898c8d1dc3ddd9",
+    "originalsDigest": "050b3ae622c10705ed6a795417235b368c114924c86831dc9e13e5e01d8945df",
+    "moves": [
+      {
+        "courseId": "react",
+        "fromLessonId": "react-ch02-l01",
+        "toLessonId": "react-ch03-l01"
+      },
+      {
+        "courseId": "react",
+        "fromLessonId": "react-ch02-l02",
+        "toLessonId": "react-ch03-l02"
+      },
+      {
+        "courseId": "react",
+        "fromLessonId": "react-ch03-l01",
+        "toLessonId": "react-ch04-l01"
+      }
+    ],
+    "references": {
+      "react-ch02-l01-e01": "react-ch03-l01-e01",
+      "react-ch02-l01-e01-r01": "react-ch03-l01-e01-r01",
+      "react-ch02-l01-e01-r02": "react-ch03-l01-e01-r02",
+      "react-ch02-l01-e01-r03": "react-ch03-l01-e01-r03",
+      "react-ch02-l01-e01-h02": "react-ch03-l01-e01-h02",
+      "react-ch02-l01-s02": "react-ch03-l01-s02",
+      "react-ch02-l01-e01-h01": "react-ch03-l01-e01-h01",
+      "react-ch02-l01-e01-h03": "react-ch03-l01-e01-h03",
+      "react-ch02-l01-s01": "react-ch03-l01-s01",
+      "react-ch02-l01-s03": "react-ch03-l01-s03",
+      "react-ch02-l02-e01": "react-ch03-l02-e01",
+      "react-ch02-l02-e01-r01": "react-ch03-l02-e01-r01",
+      "react-ch02-l02-e01-r02": "react-ch03-l02-e01-r02",
+      "react-ch02-l02-e01-r03": "react-ch03-l02-e01-r03",
+      "react-ch02-l02-e01-h02": "react-ch03-l02-e01-h02",
+      "react-ch02-l02-s02": "react-ch03-l02-s02",
+      "react-ch02-l02-e01-h01": "react-ch03-l02-e01-h01",
+      "react-ch02-l02-e01-h03": "react-ch03-l02-e01-h03",
+      "react-ch02-l02-s01": "react-ch03-l02-s01",
+      "react-ch02-l02-s03": "react-ch03-l02-s03",
+      "react-ch03-l01-e01": "react-ch04-l01-e01",
+      "react-ch03-l01-e01-r01": "react-ch04-l01-e01-r01",
+      "react-ch03-l01-e01-r02": "react-ch04-l01-e01-r02",
+      "react-ch03-l01-e01-r03": "react-ch04-l01-e01-r03",
+      "react-ch03-l01-e01-h02": "react-ch04-l01-e01-h02",
+      "react-ch03-l01-s02": "react-ch04-l01-s02",
+      "react-ch03-l01-e01-h01": "react-ch04-l01-e01-h01",
+      "react-ch03-l01-e01-h03": "react-ch04-l01-e01-h03",
+      "react-ch03-l01-s01": "react-ch04-l01-s01",
+      "react-ch03-l01-s03": "react-ch04-l01-s03"
+    },
+    "intents": [],
+    "recheckLessons": [
+      "react/react-ch02-l01",
+      "react/react-ch03-l01",
+      "react/react-ch02-l02",
+      "react/react-ch03-l02",
+      "react/react-ch04-l01"
+    ]
+  },
+  "bodyDigest": "21c9ec8c5e39085d14f27088257bc9cc96eb3d07341da3e69e08c4915fae37fc",
+  "approvals": [],
+  "declarationDigest": "bc4d31b41bfaf8449cd49450a3c63e1c98b962b3d2e5c1cd3035172ff3d30f7b"
+}

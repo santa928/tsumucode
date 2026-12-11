@@ -13,6 +13,7 @@ import {
 import { useNavigate } from 'react-router';
 import type * as BrowserConsoleRuntimeModule from '../browserConsoleRuntime';
 import type { exerciseLoader } from '../../../app/contentLoaders';
+import { reactLessonCode } from '../../../core/runtime/reactLessonDiagnostics';
 import type { Exercise } from '../../../core/content/types';
 import { resolveAllWorkspaceExerciseLocations } from '../../../core/content/selectors';
 import {
@@ -447,11 +448,6 @@ function EditableSession({
     previewSyntaxError === undefined
       ? ''
       : `コードにエラーがあるため、まだプレビューを表示できません。${previewErrorTarget}案内を確認し、直したら「プレビューを更新」を押してください。`;
-  // 実行失敗の案内はその実行結果だけに結び付け、自動再描画での復帰後に残さない。
-  // 保存・Resetなど別操作の失敗は従来のoperationErrorとして保持する。
-  const displayedOperationError =
-    operationError ??
-    (executionFailure?.result === state.executionResult ? executionFailure?.message : undefined);
   const initializationChain = useRef<
     | {
         controller: LearningSessionController;
@@ -478,6 +474,29 @@ function EditableSession({
       starterPaths.some((path) => state.files[path] !== starterFiles[path])
     );
   }, [starterFiles, state.files]);
+  const lessonFailure =
+    state.executionResult?.status === 'type-error' &&
+    state.executionResult.diagnostics.some(
+      ({ lessonGuardCode }) => lessonGuardCode !== undefined,
+    ) &&
+    state.executionResult.executionRevision === state.executionRevision;
+  const lessonDiagnosticCode =
+    lessonFailure && state.executionResult.diagnostics.length === 1
+      ? state.executionResult.diagnostics[0]?.lessonGuardCode
+      : undefined;
+  const showStarterGuidance = !canReset && lessonDiagnosticCode === reactLessonCode.missingState;
+  // 実行失敗の案内はその実行結果だけに結び付け、自動再描画での復帰後に残さない。
+  // 保存・Resetなど別操作の失敗は従来のoperationErrorとして保持する。
+  const displayedOperationError =
+    operationError ??
+    (!showStarterGuidance && executionFailure?.result === state.executionResult
+      ? executionFailure?.message
+      : undefined);
+  const lessonErrorStatus = showStarterGuidance
+    ? '処理は未実装です。手順1から始めましょう。まだ実行・採点していません。'
+    : lessonDiagnosticCode === reactLessonCode.immediateCleanup
+      ? '購読を解除する手順を確認してください。まだ実行・採点していません。'
+      : '課題の手順とコード診断を確認してください。まだ実行・採点していません。';
   const workspaceFiles = useMemo(
     () => (operation === 'reset' ? { ...state.files } : state.files),
     [operation, state.files],
@@ -1110,7 +1129,9 @@ function EditableSession({
                   {state.executionResult.status === 'succeeded'
                     ? '実行できました（合否は「判定する」で確認）'
                     : state.executionResult.status === 'type-error'
-                      ? '型を確認してください。まだ実行・採点していません。'
+                      ? lessonFailure
+                        ? lessonErrorStatus
+                        : '型を確認してください。まだ実行・採点していません。'
                       : state.executionResult.status === 'unsupported'
                         ? 'この環境では未対応です。採点していません。'
                         : state.executionResult.status === 'stopped'
@@ -1203,7 +1224,7 @@ function EditableSession({
                 contentRevision={state.executionRevision}
                 readOnly={!lease.isWritable() || operation === 'reset'}
                 cursors={state.cursors}
-                diagnostics={state.diagnostics}
+                diagnostics={showStarterGuidance ? [] : state.diagnostics}
                 editorFocusRequestId={viewState.editorFocusRequestId}
                 headerAction={
                   <button
@@ -1354,6 +1375,11 @@ function EditableSession({
                   ) ? (
                     <p>
                       プレビュー内のボタンをクリックするか、Tabで移動してEnterまたはSpaceで操作してから採点してください。
+                    </p>
+                  ) : null}
+                  {previewExpanded && lessonFailure ? (
+                    <p role="status">
+                      {lessonErrorStatus}「編集画面に戻す」でコードを確認できます。
                     </p>
                   ) : null}
                   <PreviewFrame

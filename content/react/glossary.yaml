@@ -20,6 +20,17 @@ entries:
     relatedIds:
       - component
       - jsx
+  - id: book-card-props
+    term: Props（BookCard）
+    definition: 親から部品へ渡す値。BookCardはbookで表示する本を、onToggleで読書状態の切替を親に伝える関数を受け取ります。
+    firstSlideId: react-ch02-l01-s01
+    relatedIds:
+      - props
+  - id: filter-pressed
+    term: aria-pressed
+    definition: 切替ボタンが選択中かどうかを支援技術に伝える属性。この一覧では「すべて」「未読」「既読」のうち、選択中のボタンがtrueになります。
+    firstSlideId: react-ch02-l03-s02
+    relatedIds: []
   - id: composition
     term: Composition
     definition: Componentを組み合わせて表示を作ること。ここでは呼び出し元が枠と中身をJSXで組み合わせる。
@@ -153,15 +164,15 @@ entries:
   - id: quiz-workspace
     term: 共有Workspace
     definition: Guidedの複数工程が同じ編集原文と合格時Snapshotを引き継ぐ作業領域。判定履歴とHintは工程ごと。
-    firstSlideId: react-ch02-l01-s01
+    firstSlideId: react-ch03-l01-s01
     relatedIds: []
   - id: quiz-pure-state
     term: 純粋なState関数
     definition: 前のStateと入力だけから次のStateを返し、元の値を書き換えず外部へ副作用を起こさない関数。
-    firstSlideId: react-ch02-l02-s01
+    firstSlideId: react-ch03-l02-s01
     relatedIds: []
   - id: brief-transfer
     term: 別Briefへの応用
     definition: 既習の処理を別の制作要件へ合わせて選び直すこと。ここでは誤答後の再回答と累積得点の保持。
-    firstSlideId: react-ch03-l01-s01
+    firstSlideId: react-ch04-l01-s01
     relatedIds: []

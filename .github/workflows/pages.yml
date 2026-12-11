@@ -282,9 +282,18 @@ jobs:
           retention-days: 7
 
   # Both read-only admission and explicit publication freeze one candidate in this run.
-  build:
+  candidate_parent:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && ((inputs.migration_checks == true && inputs.deploy != true) || (inputs.migration_checks != true && inputs.deploy == true && inputs.release_mode == 'candidate'))
     needs: resolve
+    uses: ./.github/workflows/release-v2-parent.yml
+    # The callee grants Actions read only to its conditional history runner.
+    permissions:
+      contents: read
+      actions: read
+
+  build:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && ((inputs.migration_checks == true && inputs.deploy != true) || (inputs.migration_checks != true && inputs.deploy == true && inputs.release_mode == 'candidate'))
+    needs: candidate_parent
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -303,11 +312,42 @@ jobs:
           persist-credentials: false
       - name: Build fixed verification image
         run: ./scripts/docker-compose.sh build app
-      - name: Capture actual deployed parent and compile the single delivery tree
+      - name: Require the same-run input IDs before download
         env:
-          SITE_URL: https://santa928.github.io/tsumucode/
+          PARENT_INPUTS_ID: ${{ needs.candidate_parent.outputs.inputs_id }}
+          HISTORY_ID: ${{ needs.candidate_parent.outputs.history_id }}
+          NEEDED: ${{ needs.candidate_parent.outputs.needed }}
         run: |
-          ./scripts/docker-compose.sh run --rm app npm run release:flow -- baseline --repository "$GITHUB_REPOSITORY" --site-url "$SITE_URL" --output .release-v2/baseline.json
+          [[ "$PARENT_INPUTS_ID" =~ ^[1-9][0-9]*$ ]]
+          case "$NEEDED" in
+            true) [[ "$HISTORY_ID" =~ ^[1-9][0-9]*$ && "$HISTORY_ID" != "$PARENT_INPUTS_ID" ]] ;;
+            false) [[ -z "$HISTORY_ID" ]] ;;
+            *) exit 1 ;;
+          esac
+      - name: Download exact same-run parent inputs
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          artifact-ids: ${{ needs.candidate_parent.outputs.inputs_id }}
+          merge-multiple: true
+          path: .release-v2
+      - name: Download exact same-run history
+        if: needs.candidate_parent.outputs.needed == 'true'
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          artifact-ids: ${{ needs.candidate_parent.outputs.history_id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/recorded-history
+      - name: Bind history selection to the captured baseline
+        env:
+          NEEDED: ${{ needs.candidate_parent.outputs.needed }}
+        run: |
+          selected=$(./scripts/docker-compose.sh run --rm -T app node --import tsx scripts/release/v2/recordedHistoryAcquisition.ts needed)
+          [[ "$selected" == "$NEEDED" ]]
+          if [[ "$NEEDED" == true ]]; then
+            install -m 644 "$RUNNER_TEMP/recorded-history/python-successor-history.json.gz" .release-v2/python-successor-history.json.gz
+          fi
+      - name: Compile the single delivery tree
+        run: |
           ./scripts/docker-compose.sh run --rm app npm run release:flow -- prepare --retirement-policy python-first-v1 --baseline .release-v2/baseline.json --output .release-v2/preparation.json
           ./scripts/docker-compose.sh run --rm app npm run release:flow -- stage-content --retirement-policy python-first-v1 --output .release-v2/content-receipts.json
       - name: Build public app once

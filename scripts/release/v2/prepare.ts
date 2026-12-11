@@ -6,9 +6,16 @@ import { hashArtifact, hashValue } from './identity';
 import { BaselineSchema } from './content';
 import path from 'node:path';
 import { readAuthoringAtSource } from './sourceInventory';
-import { movementOriginals, readMovementDeclaration, verifyMovementInputs } from './movement';
+import {
+  MovementInputsSchema,
+  movementOriginals,
+  readMovementDeclaration,
+  verifyMovementInputs,
+} from './movement';
 import { learnerMovementOriginals } from './learnerMovement';
 import { stageMoves } from './movementStage';
+import { expandRecordedPredecessor, recordedHistoryReference } from './recordedHistoryFile';
+import { recordedPythonSuccessorSource } from './recordedPythonSuccessor';
 import { readPythonMovementPredecessor } from './movementPredecessor';
 import { readMovementBaselineProofs } from './movementBaseline';
 import { capturePythonReferenceOriginals, type PythonReferenceRows } from './pythonReferenceCarry';
@@ -28,13 +35,14 @@ export async function prepareRelease(
   let movement;
   if (declaration) {
     const previous = BaselineSchema.parse(baseline);
+    const stage = declaration.body.stage ?? 'joint';
     const baselineProofs = await readMovementBaselineProofs(
       path.dirname(sourceRoot),
       declaration.body.baseline,
       previous,
       currentProof,
+      stage,
     );
-    const stage = declaration.body.stage ?? 'joint';
     const moves = stageMoves(stage);
     const originals = [];
     let previousReferences: PythonReferenceRows | undefined;
@@ -95,10 +103,20 @@ export async function prepareRelease(
       stage === 'react-after-python'
         ? {
             ...boundMovementInputs,
-            predecessor: await readPythonMovementPredecessor(path.dirname(sourceRoot)),
+            predecessor:
+              previous.sourceCommit === recordedPythonSuccessorSource
+                ? recordedHistoryReference
+                : await readPythonMovementPredecessor(path.dirname(sourceRoot)),
           }
         : boundMovementInputs;
-    movement = verifyMovementInputs(movementInputs, inventory, previous);
+    movement = verifyMovementInputs(
+      await expandRecordedPredecessor(
+        path.dirname(sourceRoot),
+        MovementInputsSchema.parse(movementInputs),
+      ),
+      inventory,
+      previous,
+    );
   }
   return {
     schemaVersion: 1,
