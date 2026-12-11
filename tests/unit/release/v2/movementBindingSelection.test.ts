@@ -24,7 +24,6 @@ import { readMovementBaselineProofs } from '../../../../scripts/release/v2/movem
 import { assertRetiredMovementFiles } from '../../../../scripts/release/v2/retiredMovementFiles';
 import {
   hashArtifact,
-  hashBytes,
   hashValue,
   repositoryEnvironment,
 } from '../../../../scripts/release/v2/identity';
