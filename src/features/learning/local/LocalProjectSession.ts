@@ -37,6 +37,8 @@ const activeStates = new Set(['starting', 'ready', 'applying', 'stopping']);
 
 /** UIの編集版と保存/反映版を分け、停止・離脱・連続編集後の応答を採用しない。 */
 export class LocalProjectSession {
+  // 同じタブで離れた画面の停止だけを待つ。実行枠の所有判定はcontrollerが行う。
+  static readonly #leavingStops = new Set<Promise<void>>();
   #snapshot: LocalProjectSnapshot;
   readonly #listeners = new Set<() => void>();
   #generation = 0;
@@ -258,8 +260,12 @@ export class LocalProjectSession {
 
   start = async (): Promise<void> =>
     this.#operation('start', async (generation) => {
+      if (LocalProjectSession.#leavingStops.size > 0) {
+        await Promise.allSettled(LocalProjectSession.#leavingStops);
+        if (!this.#current(generation) || !this.writable()) return;
+      }
       const saved = await this.#saveSource(generation);
-      if (!saved) return;
+      if (!saved || !this.#current(generation) || !this.writable()) return;
       const starting = this.client.start(saved.sourceRevision);
       this.#starting = starting;
       try {
@@ -411,7 +417,14 @@ export class LocalProjectSession {
 
   /** 実際のLease譲渡では保存と停止を両方待つ。focus再検証からは呼ばない。 */
   quiesce = async (): Promise<void> => {
-    const results = await Promise.allSettled([this.stop(), this.flushDraft()]);
+    const stop = this.stop();
+    LocalProjectSession.#leavingStops.add(stop);
+    const results = await Promise.allSettled([
+      stop.finally(() => {
+        LocalProjectSession.#leavingStops.delete(stop);
+      }),
+      this.flushDraft(),
+    ]);
     for (const result of results) if (result.status === 'rejected') throw result.reason;
   };
 

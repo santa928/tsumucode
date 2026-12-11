@@ -59,9 +59,9 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-async function fixture(identity: ProjectIdentity = LOCAL_PROJECT) {
+async function fixture(identity: ProjectIdentity = LOCAL_PROJECT, initial = saved) {
   const persist = vi.fn(async (draft: ExerciseDraft) => {
-    expect(draft.workspaceId).toBe(LOCAL_PROJECT.workspaceId);
+    expect(draft.workspaceId).toBe(identity.workspaceId);
   });
   const writable = vi.fn(() => true);
   const client = {
@@ -72,9 +72,9 @@ async function fixture(identity: ProjectIdentity = LOCAL_PROJECT) {
       gradingAvailable: true as const,
       starterFiles: files,
     })),
-    status: vi.fn(async () => saved),
-    save: vi.fn(async () => saved),
-    start: vi.fn(async () => run),
+    status: vi.fn(async () => initial),
+    save: vi.fn(async () => initial),
+    start: vi.fn(async () => ({ ...run, workspaceId: identity.workspaceId })),
     apply: vi.fn(async () => saved),
     grade: vi.fn(async () => pass),
     stop: vi.fn(async (): Promise<LocalWorkspace> => ({
@@ -98,6 +98,87 @@ async function fixture(identity: ProjectIdentity = LOCAL_PROJECT) {
 afterEach(async () => {
   await Promise.all(sessions.splice(0).map((session) => session.dispose()));
   vi.useRealTimers();
+});
+
+function stoppedWorkspace() {
+  const workspaceId = 'local-vite-second';
+  return fixture(
+    { ...LOCAL_PROJECT, workspaceId },
+    {
+      ...saved,
+      workspaceId,
+      lastRun: {
+        ...run,
+        workspaceId,
+        runId: '5154e3b1-c652-4448-b2cd-12f9544d9ceb',
+        state: 'stopped',
+      },
+    },
+  );
+}
+
+it.each(['continue', 'stop', 'lose-lease'] as const)(
+  '前画面の停止応答を待ってから新しい起動意図と編集権を確認する (%s)',
+  async (action) => {
+    const previous = await fixture();
+    const incoming = await stoppedWorkspace();
+    const release = deferred<LocalWorkspace>();
+    previous.client.stop.mockReturnValueOnce(release.promise);
+    const leaving = previous.session.dispose();
+    const entering = incoming.session.start();
+    try {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      expect(previous.client.stop).toHaveBeenCalledOnce();
+      expect(incoming.client.start).not.toHaveBeenCalled();
+      if (action === 'stop') await incoming.session.stop();
+      if (action === 'lose-lease') incoming.writable.mockReturnValue(false);
+    } finally {
+      release.resolve({ ...saved, lastRun: { ...run, state: 'stopped' } });
+      await Promise.all([leaving, entering]);
+    }
+    expect(incoming.client.start).toHaveBeenCalledTimes(action === 'continue' ? 1 : 0);
+    expect(incoming.client.stop).not.toHaveBeenCalled();
+  },
+);
+
+it('前画面の端末保存中も、停止が完了していれば次の起動に進める', async () => {
+  const previous = await fixture();
+  const incoming = await stoppedWorkspace();
+  const write = deferred<undefined>();
+  previous.persist.mockReturnValueOnce(write.promise);
+  const leaving = previous.session.dispose();
+  const entering = incoming.session.start();
+  try {
+    await vi.waitFor(() => {
+      expect(incoming.client.start).toHaveBeenCalledOnce();
+    });
+  } finally {
+    write.resolve(undefined);
+    await Promise.all([leaving, entering]);
+  }
+});
+
+it('Sourceの保存応答を待つ間に編集権を失ったら起動を送信しない', async () => {
+  const { session, client, writable } = await fixture();
+  const write = deferred<LocalWorkspace>();
+  client.save.mockReturnValueOnce(write.promise);
+  const entering = session.start();
+  await vi.waitFor(() => {
+    expect(client.save).toHaveBeenCalledOnce();
+  });
+  writable.mockReturnValue(false);
+  write.resolve(saved);
+  await entering;
+  expect(client.start).not.toHaveBeenCalled();
+});
+
+it('他の実行が占有している枠の409を保持して再起動しない', async () => {
+  const { session, client } = await fixture();
+  client.start.mockRejectedValueOnce(new LocalWorkspaceApiError(409, 'busy'));
+  await session.start();
+  expect(client.start).toHaveBeenCalledOnce();
+  expect(client.stop).not.toHaveBeenCalled();
+  expect(session.getSnapshot().error).toBe('busy');
 });
 
 it.each(['courseId', 'workspaceId', 'exerciseId', 'contentRevision'] as const)(
