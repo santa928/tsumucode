@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
@@ -62,14 +63,14 @@ describe('staged same-run candidate migration', () => {
 });
 
 const parentWorkflow = '.github/workflows/release-v2-parent.yml';
-it('only the conditional fresh runner executes the event-commit downloader with an Actions credential', () => {
+it('limits authenticated reads to the parent reader and the conditional event-commit archive downloader', () => {
   const { candidate_parent: caller, build } = read().jobs;
   const { capture, history, ready } = read(parentWorkflow).jobs;
   expect(caller?.uses).toBe('./' + parentWorkflow);
   expect(caller?.if).toBe(build?.if);
   expect(caller?.needs).toBe('resolve');
   expect(caller?.steps).toBeUndefined();
-  expect(caller?.permissions).toEqual({ contents: 'read', actions: 'read' });
+  expect(caller?.permissions).toEqual({ contents: 'read', actions: 'read', deployments: 'read' });
   expect(ready?.outputs).toEqual({
     inputs_id: '${{ needs.capture.outputs.inputs_id }}',
     needed: '${{ needs.capture.outputs.needed }}',
@@ -79,7 +80,29 @@ it('only the conditional fresh runner executes the event-commit downloader with 
     expect(read(parentWorkflow).on.workflow_call?.outputs?.[key]).toEqual({
       value: '${{ jobs.ready.outputs.' + key + ' }}',
     });
-  expect(capture?.permissions).toEqual({ contents: 'read' });
+  expect(capture?.permissions).toEqual({ contents: 'read', actions: 'read', deployments: 'read' });
+  expect(capture?.if).toContain("github.repository == 'santa928/tsumucode'");
+  const captureSteps = capture!.steps!;
+  expect(captureSteps[0]?.with?.['persist-credentials']).toBe(false);
+  expect(captureSteps[0]?.with?.ref).toBe('${{ github.sha }}');
+  const secretSteps = captureSteps.filter((s) => s.env?.GH_TOKEN);
+  expect(secretSteps).toHaveLength(1);
+  expect(secretSteps[0]?.env).toEqual({ GH_TOKEN: '${{ github.token }}' });
+  const readerRun = secretSteps[0]!.run!;
+  expect(readerRun).toContain('node:24.18.0-bookworm-slim@sha256:');
+  expect(readerRun).toContain('--read-only');
+  expect(readerRun).not.toMatch(/GITHUB_WORKSPACE|\$PWD|docker\.sock|--privileged|--pid=host/u);
+  const commands = captureSteps.map((s) => s.run ?? '').join('\n');
+  const digest = createHash('sha256')
+    .update(readFileSync('scripts/release/v2/parentReader.ts'))
+    .digest('hex');
+  expect(commands).toContain(digest + '  $RUNNER_TEMP/parent-reader.mts');
+  expect(commands).not.toContain('docker-compose.sh');
+  expect(commands).toContain('--parent-reader');
+  expect(commands).toContain(':/run/parent:ro');
+  expect(
+    captureSteps.some((s) => s.if === 'always()' && s.run?.includes('docker rm -f parent-reader')),
+  ).toBe(true);
   expect(history?.permissions).toEqual({ contents: 'read', actions: 'read' });
   expect(ready?.permissions).toEqual({});
   expect(history?.['runs-on']).toBe('ubuntu-24.04');
@@ -115,7 +138,7 @@ it('only the conditional fresh runner executes the event-commit downloader with 
   expect(collect.run).toContain('"$RUNNER_TEMP/python-history:/archives:ro"');
   expect(steps.some((step) => step.run?.includes('docker-compose.sh'))).toBe(false);
   expect(capture?.steps?.find((s) => s.id === 'parent_inputs')?.with?.path).toBe(
-    '.release-v2/baseline.json',
+    '${{ runner.temp }}/parent-output/baseline.json',
   );
   expect(steps.find((s) => s.id === 'history_inputs')?.with?.path).toBe(
     '.release-v2/python-successor-history.json.gz',

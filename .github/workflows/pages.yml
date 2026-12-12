@@ -286,10 +286,11 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && ((inputs.migration_checks == true && inputs.deploy != true) || (inputs.migration_checks != true && inputs.deploy == true && inputs.release_mode == 'candidate'))
     needs: resolve
     uses: ./.github/workflows/release-v2-parent.yml
-    # The callee grants Actions read only to its conditional history runner.
+    # The callee narrows these reads to the parent and historical archive readers.
     permissions:
       contents: read
       actions: read
+      deployments: read
 
   build:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && ((inputs.migration_checks == true && inputs.deploy != true) || (inputs.migration_checks != true && inputs.deploy == true && inputs.release_mode == 'candidate'))

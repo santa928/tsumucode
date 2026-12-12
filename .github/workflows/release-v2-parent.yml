@@ -11,11 +11,13 @@ on:
 
 jobs:
   capture:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.repository == 'santa928/tsumucode' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
+      deployments: read
+      actions: read
     env:
       BASE_PATH: /${{ github.event.repository.name }}/
     outputs:
@@ -24,24 +26,57 @@ jobs:
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Build fixed verification image
-        run: ./scripts/docker-compose.sh build app
+      - name: Export reviewed reader and build the token-free verification image
+        env:
+          GIT_NO_REPLACE_OBJECTS: '1'
+        run: |
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          file=scripts/release/v2/parentReader.ts
+          blob=$(git rev-parse --verify "$GITHUB_SHA:$file")
+          [[ "$(git ls-tree "$GITHUB_SHA" -- "$file" | cut -f1)" == "100644 blob $blob" ]]
+          git cat-file blob "$blob" > "$RUNNER_TEMP/parent-reader.mts"
+          [[ "$(git hash-object --no-filters "$RUNNER_TEMP/parent-reader.mts")" == "$blob" ]]
+          echo "693b6a4060eea676b8f36908594d42562d041443652d5aab9dd5382aaf468cda  $RUNNER_TEMP/parent-reader.mts" | sha256sum --check --status
+          chmod 444 "$RUNNER_TEMP/parent-reader.mts"
+          mkdir -m 700 "$RUNNER_TEMP/parent-socket" "$RUNNER_TEMP/parent-output"
+          docker build --target development --tag parent-verifier .
+      - name: Start the isolated same-repository GitHub reader
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          docker run --detach --name parent-reader --log-driver none --user "$(id -u):$(id -g)" --read-only --cap-drop ALL --security-opt no-new-privileges -e GH_TOKEN \
+            -v "$RUNNER_TEMP/parent-reader.mts:/reader.mts:ro" -v "$RUNNER_TEMP/parent-socket:/run/parent" \
+            node:24.18.0-bookworm-slim@sha256:cb4e8f7c443347358b7875e717c29e27bf9befc8f5a26cf18af3c3dec80e58c5 node /reader.mts
+          timeout 15s bash -c 'until test -S "$RUNNER_TEMP/parent-socket/read.sock"; do sleep 0.1; done'
       - name: Capture actual deployed parent
-        run: ./scripts/docker-compose.sh run --rm app npm run release:flow -- baseline --repository "$GITHUB_REPOSITORY" --site-url https://santa928.github.io/tsumucode/ --output .release-v2/baseline.json
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+            -e HOME=/tmp -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/workspace \
+            -v "$PWD/.git:/workspace/.git:ro" -v "$RUNNER_TEMP/parent-socket:/run/parent:ro" \
+            -v "$RUNNER_TEMP/parent-output:/workspace/.release-v2" \
+            parent-verifier npm run release:flow -- baseline --repository santa928/tsumucode --site-url https://santa928.github.io/tsumucode/ --parent-reader /run/parent/read.sock --output .release-v2/baseline.json
+      - name: Remove the credential holder
+        if: always()
+        run: docker rm -f parent-reader
       - name: Select history required by this parent and stage
         id: history
         run: |
-          needed=$(./scripts/docker-compose.sh run --rm -T app node --import tsx scripts/release/v2/recordedHistoryAcquisition.ts needed)
+          needed=$(docker run --rm --network none --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+            -e HOME=/tmp -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/workspace \
+            -v "$PWD/.git:/workspace/.git:ro" -v "$RUNNER_TEMP/parent-output:/workspace/.release-v2:ro" \
+            parent-verifier node --import tsx scripts/release/v2/recordedHistoryAcquisition.ts needed)
           case "$needed" in true|false) ;; *) exit 1 ;; esac
           echo "needed=$needed" >> "$GITHUB_OUTPUT"
+          test -f "$RUNNER_TEMP/parent-output/baseline.json" && test ! -L "$RUNNER_TEMP/parent-output/baseline.json"
       - name: Forward this run's captured inputs
         id: parent_inputs
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: candidate-parent-${{ github.run_id }}-${{ github.run_attempt }}
-          path: .release-v2/baseline.json
+          path: ${{ runner.temp }}/parent-output/baseline.json
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
