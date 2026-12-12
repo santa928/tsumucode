@@ -76,10 +76,13 @@ function httpFailureDiagnostic(url: string, response: Response): string {
 }
 
 /** Retry only bounded, transient delivery statuses; no failed response body becomes evidence. */
-export async function fetchBytes(url: string): Promise<Uint8Array> {
+export async function fetchBytes(
+  url: string,
+  request: (url: string, init: RequestInit) => Promise<Response> = fetch,
+): Promise<Uint8Array> {
   for (let attempt = 1; attempt <= 3; attempt++) {
     const signal = AbortSignal.timeout(15000);
-    const pendingResponse = fetch(url, {
+    const pendingResponse = request(url, {
       redirect: 'error',
       signal,
       headers: { 'Cache-Control': 'no-cache' },

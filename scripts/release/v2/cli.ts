@@ -16,6 +16,7 @@ import { compareLegacy } from './shadow';
 import { InventorySchema, PlanSchema } from './schema';
 import { prepareRelease } from './prepare';
 import { createCandidate } from './candidate';
+import { readParentJson } from './parentReaderClient';
 import { captureBaseline } from './captureBaseline';
 import { validateCapturedBaseline } from './parent';
 import { collectExecutionPlan, ExecutionPlanSchema, createExecutionPlan } from './executionPlan';
@@ -53,7 +54,7 @@ const optionNames: Readonly<Record<string, readonly string[]>> = {
   'inspect-content': ['private-root', 'request'],
   'stage-content': ['retirement-policy'],
   'verify-native-catalog': ['file'],
-  baseline: ['repository', 'site-url'],
+  baseline: ['repository', 'site-url', 'parent-reader'],
   prepare: ['baseline', 'public-output', 'retirement-policy'],
   candidate: ['snapshot', 'baseline', 'artifact-id', 'dist', 'execution-plan', 'retirement-policy'],
   freeze: ['snapshot', 'baseline', 'retirement-policy'],
@@ -239,11 +240,19 @@ export async function runCli(
       result = await prepareCurrentAppRecord(root, environment);
       break;
     case 'baseline':
+      if (
+        values['parent-reader'] !== undefined &&
+        values['parent-reader'] !== '/run/parent/read.sock'
+      )
+        throw new Error('Invalid parent reader socket');
       result = validateCapturedBaseline(
         await captureBaseline({
           root,
           repository: required(values.repository, '--repository'),
           siteUrl: required(values['site-url'], '--site-url'),
+          ...(values['parent-reader']
+            ? { readJson: (url: string) => readParentJson('/run/parent/read.sock', url) }
+            : {}),
         }),
       );
       break;
