@@ -1,5 +1,32 @@
 # React代表教材改訂（#260）
 
+## 2026-12-12 配信版
+
+[PR #302](https://github.com/santa928/tsumucode/pull/302) の改訂を含む
+[配信 Source](https://github.com/santa928/tsumucode/tree/ee259c15ce48ecd63cd18ac4cc4ee6d492d40c91)
+は4章21教材。追加したフォーム、Effect、読書3教材、温度表示の6目標にはそれぞれ校正・初見・回復・制作の
+[受入記録](content-v2-receipts.json)がある。観測した版を各記録に保持し、旧版で起きた初回停止は下記の履歴に残した。
+初見・回復・制作はAIによる模擬操作で、実人での学習効果は未測定。
+
+旧クイズ3教材の移動は[移行宣言](movement-v2.json)と[元の配信記録](movement-react-baseline-proof-v2.json)に基づく。
+旧クイズで合格した学習者も、新しい読書課題は自分で取り組む。
+[正式資格](https://github.com/santa928/tsumucode/actions/runs/48917898308/job/150488774288)と
+[配信](https://github.com/santa928/tsumucode/actions/runs/48917898308/job/150489543359)が成功し、
+公開サイトでは追加6教材と移動3教材で、未達判定、正答、再読込後の下書きを確認した。
+この確認には作者の解答例を使用した。React の公開データ23ファイルも同じ Source からの生成物と一致した。
+
+配信先は [Pages](https://santa928.github.io/tsumucode/) の deployment `8489665448`。
+[元の公開確認](https://github.com/santa928/tsumucode/actions/runs/48917898308/job/150489647870)は
+GitHub API の 403 で停止し、元の記録処理はスキップされた。
+[別 run の再観測](https://github.com/santa928/tsumucode/actions/runs/48937028392/job/150512713174)で
+同じ配信の615ファイルと18操作を確認した。[観測結果](https://github.com/santa928/tsumucode/actions/runs/48937028392/artifacts/16601048224)
+の ZIP の SHA-256 は `41ea1d1dd19f07a85edcef9f4e1b406a18dd7f636ae56b1f0400bd004069fdc1`。
+[記録専用の復旧処理](https://github.com/santa928/tsumucode/actions/workflows/record-deployment-8489665448.yml)は
+両 run と公開先を照合し、元の Source を指す注釈付きタグ `tsumucode-app-48917898308-8489665448` を対象とする。
+タグの照合結果と最終判断は [#260](https://github.com/santa928/tsumucode/issues/260) に記録する。
+
+## 初期設計と当時の受入状況
+
 読書リストは、配布した親にBookCardを書く、配布したBookCardを親Stateへ接続する、絞り込みと件数を仕様から追加する、の3段階で制作する。続く温度課題では表示部品とState所有者を選ぶ。既存Form/Effectの導入は残し、新しいcompose課題で本人が変更・送信・リセット処理、購読・依存配列・同じ購読の解除を書く。
 
 型・配列・Props/Stateを既習前提とし、日本語の工程票に本人が書く箇所と有限の採点条件を示す。Hookの網羅利用や、外部同期のないクイズへのEffectは要求しない。HTTP・Server・URLの責務はNext.js側に残す。内容の参照元は既存の独自制作記録を引き継ぎ、他教材の本文や採点をコピーしていない。

@@ -35,3 +35,13 @@ Python実践/OOPの公開後補完は2026-11-19 00:51:43.979〜00:52:32.689 UTC�
 - [#127](https://github.com/santa928/tsumucode/issues/127)は現教材にアプリ内Shell/PTYが不要という条件分岐でnot_planned。Terminal実装済みとは扱いません。#26の必要な単元改訂の実測は[完了記録](https://github.com/santa928/tsumucode/issues/26#issuecomment-6658855329)を参照します。
 - #155の残りは、この集約の独立確認と記録統合、既存要件/Issueの現在地同期、原9 Courseと追加改訂の範囲を分けた最終判断です。本表を新しい包括的な承認台帳やgateの代わりにはしません。古いapproval/receipt/hash・日付付き失敗記録は変更しません。
 - [#260](https://github.com/santa928/tsumucode/issues/260)は#12の完了を取り消さない追加改訂ですが、未完のままです。#18は#5の全体完了条件にも言及するため、原9 Courseの確認を無限定な全ロードマップ完了へ広げません。#155/#18の完了範囲の判断と記録、#5の追加未完追跡は別に残します。
+
+## 2026-12-12 の追加改訂と横断確認
+
+上記の9コースの証拠は [#155 の独立照合](https://github.com/santa928/tsumucode/issues/155#issuecomment-7159857392)
+で集約した。コース別の対象範囲と制限は同じ。追加した [React の6目標と移動3教材](react-representative-revision.md)
+を含む配信では、[同一候補の資格判定](https://github.com/santa928/tsumucode/actions/runs/48917898308/job/150488774288)
+を通過した。公開後の[再観測](https://github.com/santa928/tsumucode/actions/runs/48937028392)では
+615ファイルを照合し、起動、読書再開、進捗の移送、各実行方式の代表操作を合わせて18件確認した。
+各 Issue の最終判断は [#260](https://github.com/santa928/tsumucode/issues/260)、
+[#18](https://github.com/santa928/tsumucode/issues/18)、[#5](https://github.com/santa928/tsumucode/issues/5) の順に追跡する。

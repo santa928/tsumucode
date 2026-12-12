@@ -1,0 +1,284 @@
+name: Recover immutable record for 48917898308 (no deployment)
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: pages-release
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  record:
+    if: github.repository == 'santa928/tsumucode' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+      deployments: read
+    steps:
+      - name: Start with an unknown outcome, including on download failure
+        run: |
+          printf '%s\n' '{"schemaVersion":1,"state":"unknown","tagName":"tsumucode-app-48917898308-8489665448"}' > record-outcome.json
+      - name: Verify original metadata, qualification and separate reobservation archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -m 700 evidence
+          cd evidence
+          while read -r id sha; do
+            gh api "repos/santa928/tsumucode/actions/artifacts/$id/zip" > "$id.zip" 2>/dev/null || { echo "Cannot read archive $id"; exit 1; }
+            echo "$sha  $id.zip" | sha256sum --check --status
+          done <<'ARCHIVES'
+          16592585714 c465e9c9e9f5f02fcf4db66b34cdc6473fbe7d28b3a5a2cfb12c50f1b81a3499
+          16597262365 1a80b4b361816c39992880e5fe8bf2b12b6390bbd72cf84ac7725e095e665c21
+          16601048224 41ea1d1dd19f07a85edcef9f4e1b406a18dd7f636ae56b1f0400bd004069fdc1
+          ARCHIVES
+          unzip -p 16592585714.zip candidate.json > candidate.json
+          unzip -p 16592585714.zip preparation.json > preparation.json
+          unzip -p 16597262365.zip qualification.json > qualification.json
+          echo "cd7974b787169356161bcd4da62bd42c374a522f8855fa09ea74e3d8a55336de  qualification.json" | sha256sum --check --status
+          unzip -p 16601048224.zip reobservation.json > reobservation.json
+      - name: Bind both runs and create only the missing deployment record
+        id: write_record
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node --input-type=module <<'JS'
+          import { createHash } from 'node:crypto';
+          import { readFile, writeFile } from 'node:fs/promises';
+          const repository = 'santa928/tsumucode', repoId = 1303564490;
+          const run = 48917898308, deploymentId = '8489665448', observation = 48937028392;
+          const PINS = {
+            source: 'ee259c15ce48ecd63cd18ac4cc4ee6d492d40c91',
+            tree: '7e93c2b81e3331c27239af1ce196d0f1b8040237',
+            created: '2026-12-12T04:18:18Z',
+            observer: '65ee2241025b7b8f240621ea520bcdda09add6f9',
+          };
+          const observerPath = '.github/workflows/observe-deployment-8489665448.yml';
+          const site = 'https://santa928.github.io/tsumucode/', tagName = 'tsumucode-app-48917898308-8489665448';
+          const recoveryPath = '.github/workflows/record-deployment-8489665448.yml';
+          const env = process.env, own = Number(env.GITHUB_RUN_ID);
+          const tagger = {name:'github-actions[bot]',email:'41898282+github-actions[bot]@users.noreply.github.com'};
+          const ensure = (ok, message) => { if (!ok) throw Error(message); };
+          const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+          // JSON data keys are compared by Unicode code point, as in the normal writer.
+          const compare = (a,b) => {
+            const x=Array.from(a,c=>c.codePointAt(0)), y=Array.from(b,c=>c.codePointAt(0));
+            for(let i=0;i<Math.min(x.length,y.length);i++) if(x[i]!==y[i]) return x[i]-y[i];
+            return x.length-y.length;
+          };
+          const canonical = v => Array.isArray(v) ? '['+v.map(canonical).join(',')+']' :
+            v!==null && typeof v==='object' ? '{'+Object.keys(v).sort(compare).map(k=>JSON.stringify(k)+':'+canonical(v[k])).join(',')+'}' : JSON.stringify(v);
+          const hash = value => digest(canonical(value));
+          const validSha = sha => typeof sha==='string' && /^[a-f0-9]{40}$/.test(sha);
+          const outcome = state => writeFile('record-outcome.json',JSON.stringify({schemaVersion:1,state,tagName}));
+          const options = (auth=false,extra={}) => ({
+            method:'GET', cache:'no-store', redirect:'error', signal:AbortSignal.timeout(15000),
+            headers:{Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28',
+              ...(auth?{Authorization:'Bearer '+env.GH_TOKEN}:{}),...extra},
+          });
+          const prefix = 'https://api.github.com/repos/'+repository;
+          const bounded = async (response,limit) => {
+            ensure(response.body && Number(response.headers.get('content-length')??0)<=limit,'Missing or oversized API response');
+            const reader=response.body.getReader(), chunks=[]; let size=0;
+            try {
+              for (;;) {
+                const {done,value}=await reader.read(); if (done) break;
+                size+=value.length;
+                if(size>limit){await reader.cancel();throw Error('Oversized API response');}
+                chunks.push(value);
+              }
+            } finally { reader.releaseLock(); }
+            return Buffer.concat(chunks,size);
+          };
+          const json = async response => JSON.parse((await bounded(response,1024*1024)).toString('utf8'));
+          const get = async (path,auth=true) => {
+            const response=await fetch(prefix+path,options(auth));
+            ensure(response.status===200,'Unavailable '+path+' ('+response.status+')');
+            return json(response);
+          };
+          const sameRepo = r => r?.id===repoId && r.full_name===repository;
+          const sameRun = r => r.event==='workflow_dispatch' && r.head_branch==='main' && sameRepo(r.repository) && sameRepo(r.head_repository);
+          const checkRuns = async () => {
+            const original=await get('/actions/runs/'+run);
+            ensure(sameRun(original) && original.id===run && original.workflow_id===315500203 && original.path==='.github/workflows/pages.yml' &&
+              original.head_sha===PINS.source && original.run_attempt===1 && original.status==='completed' && original.conclusion==='failure','Original run changed');
+            const observed=await get('/actions/runs/'+observation);
+            ensure(sameRun(observed) && observed.id===observation && observed.workflow_id===450752160 && observed.path===observerPath &&
+              observed.head_sha===PINS.observer && observed.run_attempt===1 && observed.status==='completed' && observed.conclusion==='success','Observation run changed');
+            const current=await get('/actions/runs/'+own);
+            ensure(sameRun(current) && current.id===own && current.path===recoveryPath && Number.isSafeInteger(current.workflow_id) && current.workflow_id>0 &&
+              current.head_sha===env.GITHUB_SHA && current.run_number===Number(env.GITHUB_RUN_NUMBER) && current.run_attempt===Number(env.GITHUB_RUN_ATTEMPT) &&
+              current.status==='in_progress' && current.conclusion===null,'Recovery run changed');
+            const main=await get('/git/ref/heads/main');
+            ensure(main.ref==='refs/heads/main' && main.object?.type==='commit' && main.object.sha===env.GITHUB_SHA,'Recovery is not current main');
+            return current;
+          };
+          const complete = (page,key) => {
+            const rows=page[key];
+            // An over-limit history is not a single complete page and grants no authority.
+            ensure(Number.isSafeInteger(page.total_count) && page.total_count>0 && page.total_count<=100 &&
+              Array.isArray(rows) && rows.length===page.total_count && rows.every(r=>Number.isSafeInteger(r.id) && r.id>0) &&
+              new Set(rows.map(r=>r.id)).size===rows.length,'Incomplete or ambiguous history');
+            return rows;
+          };
+          const firstExecution = async current => {
+            const rows=complete(await get('/actions/workflows/'+current.workflow_id+'/runs?per_page=100'),'workflow_runs');
+            const me=rows.find(r=>r.id===own);
+            ensure(me && rows.every(r=>r.workflow_id===current.workflow_id && r.path===recoveryPath) &&
+              sameRun(me) && me.head_sha===current.head_sha && me.run_number===current.run_number && me.run_attempt===current.run_attempt &&
+              me.status==='in_progress' && me.conclusion===null,'Recovery history changed');
+            // Run number also catches deleted prior runs; a rerun never reopens the write branch.
+            return rows.length===1 && current.run_number===1 && current.run_attempt===1;
+          };
+          const history = async (id,sha) => {
+            const jobs=complete(await get('/actions/runs/'+id+'/attempts/1/jobs?per_page=100'),'jobs');
+            ensure(jobs.every(j=>j.run_id===id && j.run_attempt===1 && j.head_sha===sha && j.status==='completed'),'Foreign or active job');
+            return jobs;
+          };
+          const findJob = (jobs,id,name,conclusion) => {
+            const same=jobs.filter(j=>j.name===name);
+            ensure(same.length===1 && same[0].id===id && same[0].conclusion===conclusion,'Unexpected '+name+' producer or status');
+            return same[0];
+          };
+          async function originalEvidence() {
+            const jobs=await history(run,PINS.source);
+            const build=findJob(jobs,150450518875,'build','success');
+            const aggregate=findJob(jobs,150488774288,'qualification / aggregate','success');
+            findJob(jobs,150489543359,'publish / deploy','success');
+            const failed=findJob(jobs,150489647870,'publish / report','failure');
+            const skipped=findJob(jobs,150490387766,'publish / record','skipped');
+            ensure(skipped.steps.length===0 && failed.steps.some(s=>s.name==='Verify every public file and prepare sanitized immutable record' && s.conclusion==='failure') &&
+              failed.steps.some(s=>s.name==='Preserve exact public observation and record plan' && s.conclusion==='skipped'),'Unexpected original report or record');
+            const observers=await history(observation,PINS.observer);
+            const report=findJob(observers,150512713174,'report','success');
+            ensure(observers.length===1 && report.steps.some(s=>s.name==='Observe deployed bytes and operations' && s.conclusion==='success') &&
+              report.steps.some(s=>s.name==="Preserve only this observer's result" && s.conclusion==='success'),'Missing reobservation');
+            const artifacts=[
+              [16592695399,'candidate-48917898308-1','050af93d345ce1d669ae60f6acfed71ea26a17b2942aac628269d927efda1829',build],
+              [16592585714,'candidate-metadata-48917898308-1','c465e9c9e9f5f02fcf4db66b34cdc6473fbe7d28b3a5a2cfb12c50f1b81a3499',build],
+              [16597262365,'qualification-48917898308-1','1a80b4b361816c39992880e5fe8bf2b12b6390bbd72cf84ac7725e095e665c21',aggregate],
+              [16601048224,'deployment-observation-8489665448-48937028392-1','41ea1d1dd19f07a85edcef9f4e1b406a18dd7f636ae56b1f0400bd004069fdc1',report],
+            ];
+            for(const [id,name,archive,job] of artifacts){
+              const a=await get('/actions/artifacts/'+id,true), r=a.workflow_run;
+              ensure(a.id===id && a.name===name && a.digest==='sha256:'+archive && a.expired===false &&
+                r?.id===job.run_id && r.head_sha===job.head_sha && r.head_branch==='main' && r.repository_id===repoId && r.head_repository_id===repoId &&
+                Date.parse(job.started_at)<=Date.parse(a.created_at) && Date.parse(a.created_at)<=Date.parse(job.completed_at),'Wrong artifact owner, digest or producer time');
+            }
+          }
+          async function publicEvidence() {
+            const read=async name=>JSON.parse(await readFile('evidence/'+name+'.json','utf8'));
+            const candidate=await read('candidate'),snapshot=await read('preparation'),q=await read('qualification');
+            const result=await read('reobservation'), {smoke,operations:ops}=result;
+            const observer={workflow:repository+'/'+observerPath+'@refs/heads/main',runId:String(observation),attempt:'1',workflowHead:PINS.observer,job:'report'};
+            ensure(result.schemaVersion===1 && result.kind==='post-deployment-reobservation' && hash(result.observer)===hash(observer),'Wrong observation producer');
+            ensure(candidate.schemaVersion===1 && candidate.repository===repository && candidate.runId===String(run) &&
+              candidate.recipe.sourceCommit===PINS.source && candidate.recipe.sourceTree===PINS.tree && candidate.recipe.basePath==='/tsumucode/' &&
+              candidate.artifactId==='16592695399' && candidate.buildJobId==='build' && candidate.buildAttempt===1,'Wrong original build identity');
+            const cd=hash(candidate);
+            ensure(q.schemaVersion===1 && q.status==='qualified' && q.content.status==='approved' && q.candidateDigest===cd && q.technical.candidateDigest===cd &&
+              q.technical.status==='technical-passed' && q.technical.buildAttempt===1 && hash(q.technical.verificationAttempts)===hash([1]) &&
+              hash(q.parent)===hash(snapshot.plan.parent) && result.qualificationDigest===hash(q) && result.candidateDigest===cd,'Unbound qualification');
+            const actual={repository,deploymentId,workflowHeadCommit:PINS.source,runId:String(run),siteUrl:site,createdAt:PINS.created};
+            ensure(hash(result.subject)===hash(actual) && smoke.schemaVersion===1 && smoke.status==='passed' && smoke.candidateDigest===cd &&
+              smoke.artifactDigest===candidate.artifactDigest && smoke.checkedFiles===615 && hash(smoke.actual)===hash(actual),'Incomplete public file observation');
+            const courses=snapshot.inventory.courses.filter(c=>c.publicationStatus==='published').sort((a,b)=>compare(a.id,b.id));
+            const targets=[...new Set(['launch','reading-resume','progress-transfer',...courses.flatMap(c=>c.lessons.flatMap(l=>
+              l.exercises.map(e=>e.runtimeKind+'/'+e.capability+'/'+(e.runtimeKind==='next'?'local-guide':'grade-persist'))))])].sort();
+            ensure(ops.schemaVersion===1 && ops.status==='passed' && ops.producerJobId==='report' && ops.candidateDigest===cd &&
+              ops.artifactDigest===candidate.artifactDigest && ops.inventoryDigest===hash({...snapshot.inventory,courses}) && hash(ops.actual)===hash(actual) &&
+              targets.length===18 && Array.isArray(ops.targets) && hash([...ops.targets].sort())===hash(targets) &&
+              /^[a-f0-9]{64}$/.test(ops.reportDigest),'Incomplete public operation observation');
+            const created=Date.parse(PINS.created), observed=Date.parse(ops.observedAt);
+            ensure(Date.parse(q.qualifiedAt)<=created && created<Date.parse(q.technical.expiresAt) &&
+              created<=Date.parse(smoke.observedAt) && Date.parse(smoke.observedAt)<=observed && observed<=Date.now(),'Invalid evidence chronology');
+            // Use the actual operation timestamp for a deterministic record on read-only reconciliation.
+            return {schemaVersion:2,repository,workflowHeadCommit:PINS.source,candidate,deploymentId,siteUrl:site,
+              publicContentDigest:snapshot.publicContent.digest,inventoryDigest:hash(snapshot.inventory),state:'verified',
+              qualificationDigest:hash(q),smokeDigest:hash({bytes:smoke,operations:ops}),observedAt:ops.observedAt};
+          }
+          const actualDeployment = async () => {
+            const [d]=await get('/deployments?environment=github-pages&per_page=1');
+            ensure(d?.id===Number(deploymentId) && d.sha===PINS.source && d.ref==='main' && d.environment==='github-pages' && d.created_at===PINS.created,'Current deployment changed');
+            const [s]=await get('/deployments/'+deploymentId+'/statuses?per_page=1');
+            ensure(s?.id===24619316464 && s.created_at==='2026-12-12T04:18:38Z' && s.state==='success' && s.environment==='github-pages' && s.environment_url===site &&
+              s.log_url==='https://github.com/'+repository+'/actions/runs/'+run+'/job/150489543359','Deployment status no longer verified');
+          };
+          const existing = async (record,expectedSha) => {
+            const resp=await fetch(prefix+'/git/ref/tags/'+tagName,options(true));
+            if(resp.status===404) return false;
+            ensure(resp.status===200,'Immutable ref not readable');
+            const ref=await json(resp), sha=ref.object?.sha;
+            ensure(ref.ref==='refs/tags/'+tagName && ref.object?.type==='tag' && validSha(sha) &&
+              (expectedSha===undefined || sha===expectedSha),'Immutable ref conflict');
+            const object=await get('/git/tags/'+sha);
+            ensure(object.sha===sha && object.tag===tagName && object.object?.type==='commit' && object.object.sha===PINS.source &&
+              object.message===JSON.stringify(record) && hash(JSON.parse(object.message))===hash(record) && object.tagger?.name===tagger.name && object.tagger?.email===tagger.email,'Immutable annotation conflict');
+            return true;
+          };
+          const reconcile = async (record,sha) => {
+            for(const wait of [0,1000,2000,4000,8000,16000,30000,60000]){
+              if(wait)await new Promise(resolve=>setTimeout(resolve,wait));
+              if(await existing(record,sha))return true;
+            }
+            return false;
+          };
+          const post = (path,body) => fetch(prefix+path,{
+            ...options(true,{'Content-Type':'application/json'}),method:'POST',body:JSON.stringify(body)
+          });
+          async function guard() {
+            const current=await checkRuns();
+            const first=await firstExecution(current);
+            await actualDeployment();
+            return first;
+          }
+          try {
+            ensure(env.GITHUB_REPOSITORY===repository && env.GITHUB_EVENT_NAME==='workflow_dispatch' && env.GITHUB_REF==='refs/heads/main' &&
+              validSha(env.GITHUB_SHA) && env.GITHUB_SHA!==PINS.source && Number.isSafeInteger(own) && own>0 && own!==run &&
+              [env.GITHUB_RUN_NUMBER,env.GITHUB_RUN_ATTEMPT].every(v=>/^[1-9]\d*$/.test(v) && Number.isSafeInteger(Number(v))) && env.GH_TOKEN,'Invalid recovery context');
+            await checkRuns();
+            await originalEvidence();
+            const record=await publicEvidence();
+            if(!(await guard())){
+              ensure(await reconcile(record),'Not the first recovery execution: read-only reconciliation failed');
+            } else if(!(await existing(record))){
+              ensure(await guard(),'Recovery authority changed before annotation');
+              const message=JSON.stringify(record);
+              const a=await post('/git/tags',{tag:tagName,message,object:PINS.source,type:'commit',tagger});
+              ensure(a.status===201,'Annotation outcome unknown; no ref write');
+              const annotation=await json(a);
+              ensure(validSha(annotation.sha) && annotation.tag===tagName && annotation.message===message &&
+                annotation.object?.type==='commit' && annotation.object.sha===PINS.source && annotation.tagger?.name===tagger.name &&
+                annotation.tagger?.email===tagger.email,'Unverified annotation; no ref write');
+              ensure(await guard(),'Recovery authority changed after annotation');
+              // Never retry either POST. Only reconcile against this exact annotation ID.
+              let response;
+              try { response=await post('/git/refs',{ref:'refs/tags/'+tagName,sha:annotation.sha}); }
+              catch { console.log('Ref outcome uncertain; reading the exact annotation'); }
+              if(response?.status===201){
+                const result=await json(response);
+                ensure(result.ref==='refs/tags/'+tagName && result.object?.type==='tag' && result.object.sha===annotation.sha,'Ref creation response conflict');
+              }
+              ensure(await reconcile(record,annotation.sha),'Exact ref not visible after bounded reconciliation');
+            }
+            await guard();
+            await outcome('recorded');
+          } catch(error) {
+            await outcome('unknown');
+            // Do not print request headers, bodies, signed redirect URLs, or arbitrary API errors.
+            if(error instanceof TypeError)throw Error('Recovery request or response invalid');
+            throw error instanceof SyntaxError ? Error('Invalid recovery evidence') : error;
+          }
+          JS
+      - name: Preserve recovery outcome
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: record-8489665448-outcome-${{ github.run_id }}-${{ github.run_attempt }}
+          path: record-outcome.json
+          if-no-files-found: error
+          retention-days: 90

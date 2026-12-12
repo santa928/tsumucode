@@ -60,7 +60,9 @@ Sourceで`published`を指定している「フロントエンド学習パス」
 
 JavaScriptはSourceで`published`を指定しており、安全な複数ファイル実行基盤とChapter 00〜13の52 Lessonを備えます。全202 Slideの種類別内訳はconcept170・comparison10・code21・diagram1です。54 Exerciseは標準必須46・追加Closure2・手順付き制作5・独立課題1に分かれます。`expectedTotals.standardExercises=48`は追加2件を含み、`expectedTotals.conceptSlides=202`は概念系4種類の最低枚数です。1,010分はLesson設定時間の合計で、人間の実測学習時間は未計測です。HTML/CSSを知るJavaScript初学者向けに、値・制御・データからDOM・Event・非同期へ進み、学習クイズの問題表示・回答・得点・結果・再挑戦を積み上げます。Capstoneではカテゴリ選択・進捗・Keyboard操作も扱います。この枚数・演習数で教材の十分性や実務能力を保証するものではありません。開発時は[最初のJavaScriptスライド](http://localhost:5173/#/courses/javascript/lessons/javascript-ch00-l01/slides/javascript-ch00-l01-s01)から確認できます。`draft`の教材もProduction Artifactへ含まれるため、非掲載を機密性の保証として扱いません。
 
-2026-11-19時点の配信Source・9 Courseの受入記録・残る追加改訂は、[公開済み範囲の証拠集約](docs/quality/issue-155-published-scope.md)を参照してください。Sourceの公開指定、実配信、ロードマップ全体の完了を区別します。
+[公開版の React コース](https://santa928.github.io/tsumucode/#/courses/react) は全4章・21教材です。フォームの送信や購読の解除を自分で書き、読書リストを3段階で制作した後、温度表示で部品の分け方と状態の持ち方を選びます。設定時間の合計は630分です。
+
+2026-12-12 の配信版と公開後の確認は[React 改訂の記録](docs/quality/react-representative-revision.md)、9コースの受入範囲と制限は[横断確認の記録](docs/quality/issue-155-published-scope.md)にまとめています。
 
 学習パスの進捗は、この端末に保存された各コースの進捗からその都度計算します。学習パス専用の進捗Recordは作らないため、既存の書き出し・読み込み形式や各コースの下書きはそのまま利用できます。
 
