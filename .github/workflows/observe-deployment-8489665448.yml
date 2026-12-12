@@ -1,0 +1,111 @@
+name: Observe published deployment 8489665448
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: observe-deployment-8489665448
+  cancel-in-progress: false
+
+jobs:
+  report:
+    if: github.repository == 'santa928/tsumucode' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read
+      deployments: read
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          ref: ${{ github.sha }}
+          path: observer
+          persist-credentials: false
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          ref: ee259c15ce48ecd63cd18ac4cc4ee6d492d40c91
+          path: source
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify original run and acquire the three original archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo=repos/santa928/tsumucode
+          sha=ee259c15ce48ecd63cd18ac4cc4ee6d492d40c91
+          run=48917898308
+          echo "Verifying original qualification, successful deployment and failed observation"
+          gh api "$repo/actions/runs/$run" | jq -e --arg sha "$sha" '
+            .id==48917898308 and .repository.id==1303564490 and .head_repository.id==1303564490 and
+            .workflow_id==315500203 and .path==".github/workflows/pages.yml" and .event=="workflow_dispatch" and
+            .head_sha==$sha and .head_branch=="main" and .run_attempt==1 and .status=="completed" and .conclusion=="failure"' >/dev/null
+          jobs="$RUNNER_TEMP/original-jobs.json"
+          gh api "$repo/actions/runs/$run/attempts/1/jobs?per_page=100" > "$jobs"
+          jq -e --arg sha "$sha" '
+            def job($id;$name;$result): any(.jobs[]; .id==$id and .name==$name and .conclusion==$result and
+              .status=="completed" and .run_id==48917898308 and .run_attempt==1 and .head_sha==$sha);
+            (.jobs|length)==.total_count and job(150450518875;"build";"success") and
+            job(150488774288;"qualification / aggregate";"success") and job(150489543359;"publish / deploy";"success") and
+            job(150489647870;"publish / report";"failure") and job(150490387766;"publish / record";"skipped")' "$jobs" >/dev/null
+          mkdir -m 700 "$RUNNER_TEMP/archives"
+          cd "$RUNNER_TEMP/archives"
+          while read -r id name digest; do
+            gh api "$repo/actions/artifacts/$id" | jq -e --arg id "$id" --arg name "$name" --arg digest "$digest" --arg sha "$sha" '
+              (.id|tostring)==$id and .name==$name and .digest==("sha256:"+$digest) and .expired==false and
+              .workflow_run.id==48917898308 and .workflow_run.repository_id==1303564490 and
+              .workflow_run.head_repository_id==1303564490 and .workflow_run.head_sha==$sha' >/dev/null
+            gh api "$repo/actions/artifacts/$id/zip" > "$id.zip" 2>/dev/null || { echo "Archive download failed for $id"; exit 1; }
+            echo "$digest  $id.zip" | sha256sum --check --status
+          done <<'PINS'
+          16592695399 candidate-48917898308-1 050af93d345ce1d669ae60f6acfed71ea26a17b2942aac628269d927efda1829
+          16592585714 candidate-metadata-48917898308-1 c465e9c9e9f5f02fcf4db66b34cdc6473fbe7d28b3a5a2cfb12c50f1b81a3499
+          16597262365 qualification-48917898308-1 1a80b4b361816c39992880e5fe8bf2b12b6390bbd72cf84ac7725e095e665c21
+          PINS
+      - name: Build the frozen browser and prepare private inputs
+        run: |
+          set -euo pipefail
+          test "$(git -C source rev-parse HEAD^{tree})" = 7e93c2b81e3331c27239af1ce196d0f1b8040237
+          test "$(git -C observer rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -m 700 "$RUNNER_TEMP/parent-socket" "$RUNNER_TEMP/files" "$RUNNER_TEMP/metadata"
+          git -C source show HEAD:scripts/release/v2/parentReader.ts > "$RUNNER_TEMP/reader.mts"
+          echo "693b6a4060eea676b8f36908594d42562d041443652d5aab9dd5382aaf468cda  $RUNNER_TEMP/reader.mts" | sha256sum --check --status
+          unzip -q "$RUNNER_TEMP/archives/16592695399.zip" -d "$RUNNER_TEMP/files"
+          unzip -q "$RUNNER_TEMP/archives/16592585714.zip" -d "$RUNNER_TEMP/metadata"
+          test ! -e "$RUNNER_TEMP/metadata/qualification.json"
+          unzip -q "$RUNNER_TEMP/archives/16597262365.zip" qualification.json -d "$RUNNER_TEMP/metadata"
+          echo "cd7974b787169356161bcd4da62bd42c374a522f8855fa09ea74e3d8a55336de  $RUNNER_TEMP/metadata/qualification.json" | sha256sum --check --status
+          docker build --target app -t frozen-public-observer source
+          docker volume create frozen-observer-deps >/dev/null
+          docker run --rm --network none --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+            -v frozen-observer-deps:/workspace/node_modules frozen-public-observer node --import tsx -e "require.resolve('@playwright/test')"
+          mkdir -p source/.release-observer source/.release-v2 source/dist source/node_modules
+          install -m 0444 observer/scripts/observeDeployment8489665448.ts source/.release-observer/observe.ts
+      - name: Start the reviewed isolated deployment reader
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          docker run --detach --name deployment-reader --log-driver none --user "$(id -u):$(id -g)" --read-only --cap-drop ALL --security-opt no-new-privileges -e GH_TOKEN \
+            -v "$RUNNER_TEMP/reader.mts:/reader.mts:ro" -v "$RUNNER_TEMP/parent-socket:/run/parent" \
+            node:24.18.0-bookworm-slim@sha256:cb4e8f7c443347358b7875e717c29e27bf9befc8f5a26cf18af3c3dec80e58c5 node /reader.mts
+          timeout 15s bash -c 'until test -S "$RUNNER_TEMP/parent-socket/read.sock"; do sleep 0.1; done'
+      - name: Observe deployed bytes and operations
+        run: |
+          docker run --rm --init --user "$(id -u):$(id -g)" --shm-size=1g --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+            -e HOME=/tmp -e GIT_OPTIONAL_LOCKS=0 -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/workspace \
+            -e GITHUB_REPOSITORY -e GITHUB_REF -e GITHUB_EVENT_NAME -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_JOB -e GITHUB_SHA -e GITHUB_WORKFLOW_REF \
+            -v "$PWD/source:/workspace:ro" -v frozen-observer-deps:/workspace/node_modules:ro -v "$RUNNER_TEMP/files:/workspace/dist:ro" \
+            -v "$RUNNER_TEMP/metadata:/workspace/.release-v2" -v "$RUNNER_TEMP/parent-socket:/run/parent:ro" \
+            frozen-public-observer node --import tsx .release-observer/observe.ts
+      - name: Remove the credential holder
+        if: always()
+        run: docker rm -f deployment-reader
+      - name: Preserve only this observer's result
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: deployment-observation-8489665448-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/metadata/reobservation.json
+          if-no-files-found: error
+          retention-days: 90
